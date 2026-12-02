@@ -1,3 +1,4 @@
+/.env
 /.env.local.php
 /.env.local
 /config/secrets/prod/prod.decrypt.private.php
