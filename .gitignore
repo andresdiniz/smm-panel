@@ -5,13 +5,17 @@
 /public/bundles/
 /var/cache/
 /var/sessions/
-#/vendor/
+/vendor/
 /node_modules/
 *.log
 .idea/
 .vscode/
 .DS_Store
 /coverage/
+var/
+
+.env
+.env.local
 
 # Manter diretorio var/log no repositorio via .gitkeep
 !var/log/.gitkeep
