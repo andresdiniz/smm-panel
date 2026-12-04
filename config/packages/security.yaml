@@ -17,6 +17,7 @@ security:
 
         ai_orders:
             pattern: ^/api/ai/order/create
+            context: main
             stateless: false
             lazy: true
             provider: app_user_provider
