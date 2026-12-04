@@ -84,6 +84,9 @@
                         "name": {{ service.name|json_encode|raw }},
                         "description": {{ (service.description ?: service.name)|json_encode|raw }},
                         "url": "https://acheireviews.com.br/servico/{{ service.id }}",
+                        "image": [
+                            "https://acheireviews.com.br/assets/images/service-default.jpg"
+                        ],
                         "brand": {
                             "@type": "Brand",
                             "name": "Achei Reviews"
