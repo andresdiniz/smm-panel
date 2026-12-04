@@ -3,6 +3,8 @@ Allow: /
 Disallow: /admin
 Disallow: /login
 Disallow: /register
+Disallow: /dashboard
+Disallow: /wallet
 Disallow: /api
 Disallow: /webhook
 Disallow: /_profiler
@@ -18,3 +20,4 @@ User-agent: GPTBot
 Disallow: /
 
 Sitemap: https://acheireviews.com.br/sitemap.xml
+Sitemap: https://acheireviews.com.br/sitemap-services.xml

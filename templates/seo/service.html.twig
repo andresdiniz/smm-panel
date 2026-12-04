@@ -1,32 +1,55 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}{{ metaTitle }}{% endblock %}
+{% block title %}{{ service.name }} | Achei Reviews{% endblock %}
 
 {% block content %}
-    <h1>{{ service.name }}</h1>
-    <p>{{ service.metaDescription }}</p>
+    <main>
+        <article>
+            <h1>{{ service.name }}</h1>
 
-    <section>
-        <h2>Como funciona</h2>
-        <ol>
-            <li>Escolha a quantidade desejada.</li>
-            <li>Informe o link ou @ do perfil.</li>
-            <li>Finalize o pagamento.</li>
-            <li>Acompanhe a entrega no painel.</li>
-        </ol>
-    </section>
+            <p>{{ service.description ?: 'Serviço disponível no Achei Reviews para aumentar sua presença nas redes sociais.' }}</p>
 
-    <section>
-        <h2>Perguntas frequentes</h2>
-        <p><strong>Preciso informar minha senha?</strong> Não.</p>
-        <p><strong>Existe garantia?</strong> Consulte as condições específicas do serviço.</p>
-    </section>
+            <section>
+                <h2>Preço</h2>
+                <p>A partir de R$ {{ (service.pricePerThousandCents / 100)|number_format(2, ',', '.') }} por 1.000 unidades.</p>
+                <p>Quantidade mínima: {{ service.minQty }}. Quantidade máxima: {{ service.maxQty }}.</p>
+            </section>
 
-    <a href="{{ path('seo_services') }}">Ver outros serviços</a>
-{% endblock %}
+            <section>
+                <h2>Como funciona</h2>
+                <ol>
+                    <li>Escolha a quantidade desejada.</li>
+                    <li>Informe o link público do perfil ou publicação.</li>
+                    <li>Confirme o pedido.</li>
+                    <li>Acompanhe o status na área do cliente.</li>
+                </ol>
+            </section>
 
-{% block javascripts %}
-    <script type="application/ld+json">
-        {{ jsonLd|json_encode(constant('JSON_UNESCAPED_SLASHES') bitor constant('JSON_UNESCAPED_UNICODE'))|raw }}
-    </script>
+            <section>
+                <h2>Perguntas frequentes</h2>
+                <h3>Preciso informar minha senha?</h3>
+                <p>Não. O Achei Reviews não solicita senha de redes sociais.</p>
+                <h3>Como acompanho o pedido?</h3>
+                <p>Após confirmar o pedido, acompanhe o status na área do cliente.</p>
+            </section>
+
+            <script type="application/ld+json">
+            {
+                "@context": "https://schema.org",
+                "@type": "Product",
+                "name": {{ service.name|json_encode|raw }},
+                "description": {{ (service.description ?: service.name)|json_encode|raw }},
+                "url": "https://acheireviews.com.br/servico/{{ service.id }}",
+                "brand": { "@type": "Brand", "name": "Achei Reviews" },
+                "offers": {
+                    "@type": "Offer",
+                    "price": "{{ (service.pricePerThousandCents / 100)|number_format(2, '.', '') }}",
+                    "priceCurrency": "BRL",
+                    "availability": "https://schema.org/InStock",
+                    "url": "https://acheireviews.com.br/servico/{{ service.id }}"
+                }
+            }
+            </script>
+        </article>
+    </main>
 {% endblock %}
