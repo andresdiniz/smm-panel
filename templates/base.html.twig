@@ -15,6 +15,7 @@
     {% if not privatePage %}
         <link rel="canonical" href="{{ site_url }}{{ canonicalPath }}">
     {% endif %}
+    <link rel="ard" href="/.well-known/ard.json">
     <meta property="og:site_name" content="PulseSMM">
     <meta property="og:type" content="website">
     <meta property="og:title" content="{{ block('title')|striptags|trim }}">

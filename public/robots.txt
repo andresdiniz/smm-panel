@@ -21,3 +21,4 @@ Disallow: /
 
 Sitemap: https://acheireviews.com.br/sitemap.xml
 Sitemap: https://acheireviews.com.br/sitemap-services.xml
+Agentmap: https://acheireviews.com.br/.well-known/ard.json

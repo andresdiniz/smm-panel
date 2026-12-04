@@ -1,0 +1,82 @@
+{
+  "$schema": "https://webmcp.org/schemas/ard/v0.91/manifest.json",
+  "specVersion": "0.91",
+  "publisher": {
+    "name": "Achei Reviews",
+    "url": "https://acheireviews.com.br/"
+  },
+  "resources": [
+    {
+      "identifier": "urn:air:achei-reviews:site:home",
+      "displayName": "Página inicial do Achei Reviews",
+      "type": "website",
+      "url": "https://acheireviews.com.br/",
+      "description": "Apresenta o Achei Reviews, catálogo público de serviços para redes sociais, preços por 1.000 unidades e área do cliente.",
+      "representativeQueries": [
+        "O que é o Achei Reviews?",
+        "Como começar a usar o painel?",
+        "Quais serviços estão disponíveis?"
+      ]
+    },
+    {
+      "identifier": "urn:air:achei-reviews:catalog:services",
+      "displayName": "Catálogo público de serviços",
+      "type": "website",
+      "url": "https://acheireviews.com.br/servicos",
+      "description": "Lista pública de serviços disponíveis, com preço por 1.000 unidades, quantidade mínima e quantidade máxima.",
+      "representativeQueries": [
+        "Quais serviços estão disponíveis?",
+        "Quanto custa cada serviço?",
+        "Quais são os limites de quantidade?"
+      ]
+    },
+    {
+      "identifier": "urn:air:achei-reviews:help:how-it-works",
+      "displayName": "Como funciona",
+      "type": "website",
+      "url": "https://acheireviews.com.br/como-funciona",
+      "description": "Explica como consultar o catálogo, criar uma conta, enviar um pedido e acompanhar o status na área do cliente.",
+      "representativeQueries": [
+        "Como funciona o Achei Reviews?",
+        "Como faço um pedido?",
+        "Como acompanho meu pedido?"
+      ]
+    },
+    {
+      "identifier": "urn:air:achei-reviews:legal:terms",
+      "displayName": "Termos de Uso",
+      "type": "website",
+      "url": "https://acheireviews.com.br/termos",
+      "description": "Regras de uso da plataforma, incluindo conta, pedidos, carteira, uso aceitável, suspensão e limitação de responsabilidade.",
+      "representativeQueries": [
+        "Quais são os termos de uso?",
+        "Quais usos são proibidos?",
+        "Como funciona a carteira?"
+      ]
+    },
+    {
+      "identifier": "urn:air:achei-reviews:legal:privacy",
+      "displayName": "Política de Privacidade",
+      "type": "website",
+      "url": "https://acheireviews.com.br/politica-de-privacidade",
+      "description": "Explica como o Achei Reviews coleta, utiliza, armazena e protege informações dos usuários.",
+      "representativeQueries": [
+        "Como o Achei Reviews usa meus dados?",
+        "Quais dados são coletados?",
+        "Como funciona a privacidade?"
+      ]
+    },
+    {
+      "identifier": "urn:air:achei-reviews:account:register",
+      "displayName": "Criar conta",
+      "type": "website",
+      "url": "https://acheireviews.com.br/cadastro",
+      "description": "Página para criar uma conta e acessar pedidos, carteira e área do cliente.",
+      "representativeQueries": [
+        "Como criar uma conta?",
+        "Onde faço cadastro?",
+        "Preciso de conta para fazer pedidos?"
+      ]
+    }
+  ]
+}
