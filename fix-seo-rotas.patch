@@ -1,0 +1,607 @@
+From f69688c0eb46c661e0afea3331cabbee7ebb44e2 Mon Sep 17 00:00:00 2001
+From: andresdiniz <andresdiniz@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 22:26:59 +0000
+Subject: [PATCH] =?UTF-8?q?fix(seo):=20remove=20rotas=20stub=20que=20sobre?=
+ =?UTF-8?q?screviam=20home,=20cat=C3=A1logo,=20blog=20e=20sitemap?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Rotas duplicadas em Seo\* ganhavam das rotas reais e deixavam o site com
+páginas mínimas (ex.: home só com h1 e um link):
+
+- remove Seo\HomeController (/): a home completa (home/index.html.twig) volta a ser exibida
+- remove Seo\ServiceController (/servicos, /servicos/{platform}, /servico/{slug}):
+  dados fixos/fictícios; o catálogo real (app_catalog) e Seo\ServicePageController
+  (/servico/{id}) passam a valer, resolvendo também a colisão do nome seo_service
+- remove Seo\BlogController (/blog): volta o blog real, baseado no banco
+- remove Seo\SitemapController e unifica em SitemapController, que agora monta
+  `urls` no formato esperado por seo/sitemap.xml.twig (antes o sitemap saía vazio)
+- remove config/routes/seo.yaml (duplicava as rotas por atributo) e templates órfãos
+---
+ config/routes/seo.yaml                   |  55 ----------
+ src/Controller/Seo/BlogController.php    |  47 ---------
+ src/Controller/Seo/HomeController.php    |  20 ----
+ src/Controller/Seo/ServiceController.php | 126 -----------------------
+ src/Controller/Seo/SitemapController.php | 115 ---------------------
+ src/Controller/SitemapController.php     |  49 ++++++++-
+ templates/seo/blog.html.twig             |  13 ---
+ templates/seo/blog_post.html.twig        |  12 ---
+ templates/seo/home.html.twig             |   9 --
+ templates/seo/service_category.html.twig |  18 ----
+ templates/seo/services.html.twig         |  13 ---
+ 11 files changed, 45 insertions(+), 432 deletions(-)
+ delete mode 100644 config/routes/seo.yaml
+ delete mode 100644 src/Controller/Seo/BlogController.php
+ delete mode 100644 src/Controller/Seo/HomeController.php
+ delete mode 100644 src/Controller/Seo/ServiceController.php
+ delete mode 100644 src/Controller/Seo/SitemapController.php
+ delete mode 100644 templates/seo/blog.html.twig
+ delete mode 100644 templates/seo/blog_post.html.twig
+ delete mode 100644 templates/seo/home.html.twig
+ delete mode 100644 templates/seo/service_category.html.twig
+ delete mode 100644 templates/seo/services.html.twig
+
+diff --git a/config/routes/seo.yaml b/config/routes/seo.yaml
+deleted file mode 100644
+index 66360a2..0000000
+--- a/config/routes/seo.yaml
++++ /dev/null
+@@ -1,55 +0,0 @@
+-seo_home:
+-    path: /
+-    controller: App\Controller\Seo\HomeController::index
+-    methods: [GET]
+-
+-seo_services:
+-    path: /servicos
+-    controller: App\Controller\Seo\ServiceController::index
+-    methods: [GET]
+-
+-seo_service_category:
+-    path: /servicos/{platform}
+-    controller: App\Controller\Seo\ServiceController::category
+-    methods: [GET]
+-    requirements:
+-        platform: instagram|tiktok|youtube|facebook|twitter|x
+-
+-seo_service:
+-    path: /servico/{slug}
+-    controller: App\Controller\Seo\ServiceController::show
+-    methods: [GET]
+-    requirements:
+-        slug: '[a-z0-9\-]+'
+-
+-seo_blog:
+-    path: /blog
+-    controller: App\Controller\Seo\BlogController::index
+-    methods: [GET]
+-
+-seo_blog_post:
+-    path: /blog/{slug}
+-    controller: App\Controller\Seo\BlogController::show
+-    methods: [GET]
+-    requirements:
+-        slug: '[a-z0-9\-]+'
+-
+-seo_faq:
+-    path: /faq
+-    controller: App\Controller\Seo\FaqController::index
+-    methods: [GET]
+-
+-seo_about:
+-    path: /sobre
+-    controller: App\Controller\Seo\StaticPageController::about
+-    methods: [GET]
+-
+-seo_contact:
+-    path: /contato
+-    controller: App\Controller\Seo\StaticPageController::contact
+-    methods: [GET]
+-
+-seo_sitemap:
+-    path: /sitemap.xml
+-    controller: App\Controller\Seo\SitemapController::index
+-    methods: [GET]
+diff --git a/src/Controller/Seo/BlogController.php b/src/Controller/Seo/BlogController.php
+deleted file mode 100644
+index f5d4929..0000000
+--- a/src/Controller/Seo/BlogController.php
++++ /dev/null
+@@ -1,47 +0,0 @@
+-<?php
+-
+-namespace App\Controller\Seo;
+-
+-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+-use Symfony\Component\HttpFoundation\Response;
+-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+-use Symfony\Component\Routing\Attribute\Route;
+-
+-class BlogController extends AbstractController
+-{
+-    private const POSTS = [
+-        'como-comprar-seguidores-instagram-com-seguranca' => [
+-            'title' => 'Como comprar seguidores no Instagram com segurança',
+-            'description' => 'Aprenda a escolher um painel seguro, evitar senhas e entender prazos e garantias.',
+-            'content' => 'Para comprar seguidores no Instagram com segurança, escolha um painel que não solicite senha, ofereça entrega gradual e tenha política clara de suporte.',
+-        ],
+-    ];
+-
+-    #[Route('/blog', name: 'seo_blog', methods: ['GET'])]
+-    public function index(): Response
+-    {
+-        return $this->render('seo/blog.html.twig', [
+-            'metaTitle' => 'Blog Achei Reviews | Dicas de redes sociais e SMM',
+-            'metaDescription' => 'Dicas sobre Instagram, TikTok, YouTube, engajamento e uso seguro de painéis SMM.',
+-            'canonicalUrl' => 'https://acheireviews.com.br/blog',
+-            'posts' => self::POSTS,
+-        ]);
+-    }
+-
+-    #[Route('/blog/{slug}', name: 'seo_blog_post', methods: ['GET'])]
+-    public function show(string $slug): Response
+-    {
+-        $post = self::POSTS[$slug] ?? null;
+-
+-        if (!$post) {
+-            throw new NotFoundHttpException();
+-        }
+-
+-        return $this->render('seo/blog_post.html.twig', [
+-            'post' => $post,
+-            'metaTitle' => $post['title'],
+-            'metaDescription' => $post['description'],
+-            'canonicalUrl' => 'https://acheireviews.com.br/blog/' . $slug,
+-        ]);
+-    }
+-}
+diff --git a/src/Controller/Seo/HomeController.php b/src/Controller/Seo/HomeController.php
+deleted file mode 100644
+index b68af5d..0000000
+--- a/src/Controller/Seo/HomeController.php
++++ /dev/null
+@@ -1,20 +0,0 @@
+-<?php
+-
+-namespace App\Controller\Seo;
+-
+-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+-use Symfony\Component\HttpFoundation\Response;
+-use Symfony\Component\Routing\Attribute\Route;
+-
+-class HomeController extends AbstractController
+-{
+-    #[Route('/', name: 'seo_home', methods: ['GET'])]
+-    public function index(): Response
+-    {
+-        return $this->render('seo/home.html.twig', [
+-            'metaTitle' => 'Achei Reviews | Painel SMM para redes sociais',
+-            'metaDescription' => 'Compre seguidores, curtidas, visualizações e engajamento para Instagram, TikTok, YouTube e outras redes sociais.',
+-            'canonicalUrl' => 'https://acheireviews.com.br/',
+-        ]);
+-    }
+-}
+diff --git a/src/Controller/Seo/ServiceController.php b/src/Controller/Seo/ServiceController.php
+deleted file mode 100644
+index fac3fb2..0000000
+--- a/src/Controller/Seo/ServiceController.php
++++ /dev/null
+@@ -1,126 +0,0 @@
+-<?php
+-
+-namespace App\Controller\Seo;
+-
+-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+-use Symfony\Component\HttpFoundation\Response;
+-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+-use Symfony\Component\Routing\Attribute\Route;
+-
+-class ServiceController extends AbstractController
+-{
+-    private const CATEGORIES = [
+-        'instagram' => [
+-            'title' => 'Serviços para Instagram',
+-            'description' => 'Compre seguidores, curtidas, visualizações de Reels e outros serviços para Instagram.',
+-        ],
+-        'tiktok' => [
+-            'title' => 'Serviços para TikTok',
+-            'description' => 'Compre seguidores, curtidas e visualizações para TikTok.',
+-        ],
+-        'youtube' => [
+-            'title' => 'Serviços para YouTube',
+-            'description' => 'Compre visualizações, curtidas e inscritos para YouTube.',
+-        ],
+-        'facebook' => [
+-            'title' => 'Serviços para Facebook',
+-            'description' => 'Compre curtidas, seguidores e engajamento para Facebook.',
+-        ],
+-        'twitter' => [
+-            'title' => 'Serviços para X (Twitter)',
+-            'description' => 'Compre seguidores, curtidas e visualizações para X, antigo Twitter.',
+-        ],
+-        'x' => [
+-            'title' => 'Serviços para X (Twitter)',
+-            'description' => 'Compre seguidores, curtidas e visualizações para X, antigo Twitter.',
+-        ],
+-    ];
+-
+-    private const SERVICES = [
+-        'seguidores-brasileiros-instagram' => [
+-            'name' => 'Seguidores Brasileiros para Instagram',
+-            'platform' => 'instagram',
+-            'metaTitle' => 'Comprar Seguidores Brasileiros para Instagram | Achei Reviews',
+-            'metaDescription' => 'Compre seguidores brasileiros para Instagram com entrega gradual, suporte e garantia de reposição.',
+-            'price' => '19.90',
+-            'currency' => 'BRL',
+-        ],
+-        'curtidas-tiktok' => [
+-            'name' => 'Curtidas para TikTok',
+-            'platform' => 'tiktok',
+-            'metaTitle' => 'Comprar Curtidas para TikTok | Achei Reviews',
+-            'metaDescription' => 'Aumente o engajamento dos seus vídeos no TikTok com curtidas entregues de forma gradual.',
+-            'price' => '9.90',
+-            'currency' => 'BRL',
+-        ],
+-    ];
+-
+-    #[Route('/servicos', name: 'seo_services', methods: ['GET'])]
+-    public function index(): Response
+-    {
+-        return $this->render('seo/services.html.twig', [
+-            'metaTitle' => 'Serviços para redes sociais | Achei Reviews',
+-            'metaDescription' => 'Encontre serviços de seguidores, curtidas, visualizações e engajamento para Instagram, TikTok, YouTube e mais.',
+-            'canonicalUrl' => 'https://acheireviews.com.br/servicos',
+-            'categories' => self::CATEGORIES,
+-        ]);
+-    }
+-
+-    #[Route('/servicos/{platform}', name: 'seo_service_category', methods: ['GET'])]
+-    public function category(string $platform): Response
+-    {
+-        if (!isset(self::CATEGORIES[$platform])) {
+-            throw new NotFoundHttpException();
+-        }
+-
+-        $category = self::CATEGORIES[$platform];
+-
+-        return $this->render('seo/service_category.html.twig', [
+-            'platform' => $platform,
+-            'metaTitle' => $category['title'] . ' | Achei Reviews',
+-            'metaDescription' => $category['description'],
+-            'canonicalUrl' => 'https://acheireviews.com.br/servicos/' . $platform,
+-            'services' => array_filter(self::SERVICES, static fn(array $service): bool => $service['platform'] === $platform),
+-        ]);
+-    }
+-
+-    #[Route('/servico/{slug}', name: 'seo_service', methods: ['GET'])]
+-    public function show(string $slug): Response
+-    {
+-        $service = self::SERVICES[$slug] ?? null;
+-
+-        if (!$service) {
+-            throw new NotFoundHttpException();
+-        }
+-
+-        return $this->render('seo/service.html.twig', [
+-            'service' => $service,
+-            'slug' => $slug,
+-            'metaTitle' => $service['metaTitle'],
+-            'metaDescription' => $service['metaDescription'],
+-            'canonicalUrl' => 'https://acheireviews.com.br/servico/' . $slug,
+-            'jsonLd' => $this->buildProductJsonLd($service, $slug),
+-        ]);
+-    }
+-
+-    private function buildProductJsonLd(array $service, string $slug): array
+-    {
+-        return [
+-            '@context' => 'https://schema.org',
+-            '@type' => 'Product',
+-            'name' => $service['name'],
+-            'description' => $service['metaDescription'],
+-            'brand' => [
+-                '@type' => 'Brand',
+-                'name' => 'Achei Reviews',
+-            ],
+-            'offers' => [
+-                '@type' => 'Offer',
+-                'price' => $service['price'],
+-                'priceCurrency' => $service['currency'],
+-                'availability' => 'https://schema.org/InStock',
+-                'url' => 'https://acheireviews.com.br/servico/' . $slug,
+-            ],
+-        ];
+-    }
+-}
+diff --git a/src/Controller/Seo/SitemapController.php b/src/Controller/Seo/SitemapController.php
+deleted file mode 100644
+index 6c5fdf5..0000000
+--- a/src/Controller/Seo/SitemapController.php
++++ /dev/null
+@@ -1,115 +0,0 @@
+-<?php
+-
+-namespace App\Controller\Seo;
+-
+-use Doctrine\DBAL\Connection;
+-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+-use Symfony\Component\HttpFoundation\Response;
+-use Symfony\Component\Routing\Attribute\Route;
+-
+-class SitemapController extends AbstractController
+-{
+-    private const BASE_URL = 'https://acheireviews.com.br';
+-
+-    private const SERVICE_TABLE = 'service';
+-    private const SERVICE_SLUG_COLUMN = 'slug';
+-    private const SERVICE_ACTIVE_COLUMN = 'is_active';
+-    private const SERVICE_UPDATED_COLUMN = 'updated_at';
+-
+-    public function __construct(
+-        private readonly Connection $connection
+-    ) {
+-    }
+-
+-    #[Route('/sitemap.xml', name: 'seo_sitemap', methods: ['GET'])]
+-    public function index(): Response
+-    {
+-        $urls = [
+-            $this->createUrl('/', '1.0', 'daily'),
+-            $this->createUrl('/servicos', '0.9', 'weekly'),
+-            $this->createUrl('/blog', '0.7', 'weekly'),
+-            $this->createUrl('/faq', '0.7', 'monthly'),
+-            $this->createUrl('/sobre', '0.5', 'monthly'),
+-            $this->createUrl('/contato', '0.5', 'monthly'),
+-        ];
+-
+-        foreach ($this->getServiceUrls() as $serviceUrl) {
+-            $urls[] = $serviceUrl;
+-        }
+-
+-        $response = $this->render('seo/sitemap.xml.twig', [
+-            'urls' => $urls,
+-        ]);
+-
+-        $response->headers->set('Content-Type', 'application/xml; charset=UTF-8');
+-        $response->headers->set('Cache-Control', 'public, max-age=3600');
+-
+-        return $response;
+-    }
+-
+-    private function getServiceUrls(): array
+-    {
+-        $sql = sprintf(
+-            'SELECT %s AS slug, %s AS updated_at
+-             FROM %s
+-             WHERE %s = 1
+-             ORDER BY %s DESC',
+-            $this->quoteIdentifier(self::SERVICE_SLUG_COLUMN),
+-            $this->quoteIdentifier(self::SERVICE_UPDATED_COLUMN),
+-            $this->quoteIdentifier(self::SERVICE_TABLE),
+-            $this->quoteIdentifier(self::SERVICE_ACTIVE_COLUMN),
+-            $this->quoteIdentifier(self::SERVICE_UPDATED_COLUMN)
+-        );
+-
+-        try {
+-            $rows = $this->connection->fetchAllAssociative($sql);
+-        } catch (\Throwable) {
+-            return [];
+-        }
+-
+-        $urls = [];
+-
+-        foreach ($rows as $row) {
+-            if (empty($row['slug'])) {
+-                continue;
+-            }
+-
+-            $urls[] = $this->createUrl(
+-                '/servico/' . $row['slug'],
+-                '0.9',
+-                'weekly',
+-                $row['updated_at'] ?? null
+-            );
+-        }
+-
+-        return $urls;
+-    }
+-
+-    private function createUrl(
+-        string $path,
+-        string $priority,
+-        string $changeFrequency,
+-        ?string $lastModified = null
+-    ): array {
+-        $url = [
+-            'loc' => self::BASE_URL . $path,
+-            'priority' => $priority,
+-            'changefreq' => $changeFrequency,
+-        ];
+-
+-        if ($lastModified) {
+-            $timestamp = strtotime((string) $lastModified);
+-
+-            if ($timestamp !== false) {
+-                $url['lastmod'] = date('Y-m-d\TH:i:sP', $timestamp);
+-            }
+-        }
+-
+-        return $url;
+-    }
+-
+-    private function quoteIdentifier(string $identifier): string
+-    {
+-        return '`' . str_replace('`', '', $identifier) . '`';
+-    }
+-}
+diff --git a/src/Controller/SitemapController.php b/src/Controller/SitemapController.php
+index 666db4d..d019b65 100644
+--- a/src/Controller/SitemapController.php
++++ b/src/Controller/SitemapController.php
+@@ -10,6 +10,10 @@ use Symfony\Component\HttpFoundation\Request;
+ use Symfony\Component\HttpFoundation\Response;
+ use Symfony\Component\Routing\Attribute\Route;
+ 
++/**
++ * Sitemap principal. As páginas de serviço ficam em /sitemap-services.xml
++ * (Seo\ServicePageController), ambos listados no robots.txt.
++ */
+ class SitemapController extends AbstractController
+ {
+     #[Route('/sitemap.xml', name: 'app_sitemap', methods: ['GET'])]
+@@ -17,10 +21,29 @@ class SitemapController extends AbstractController
+     {
+         $siteUrl = rtrim($request->getSchemeAndHttpHost(), '/');
+ 
+-        $response = $this->render('seo/sitemap.xml.twig', [
+-            'site_url' => $siteUrl,
+-            'posts' => $posts->findPublishedForSitemap(),
+-        ]);
++        $urls = [
++            $this->createUrl($siteUrl . '/', '1.0', 'daily'),
++            $this->createUrl($siteUrl . '/servicos', '0.9', 'weekly'),
++            $this->createUrl($siteUrl . '/como-funciona', '0.7', 'monthly'),
++            $this->createUrl($siteUrl . '/blog', '0.7', 'weekly'),
++            $this->createUrl($siteUrl . '/faq', '0.7', 'monthly'),
++            $this->createUrl($siteUrl . '/sobre', '0.5', 'monthly'),
++            $this->createUrl($siteUrl . '/contato', '0.5', 'monthly'),
++            $this->createUrl($siteUrl . '/termos', '0.3', 'yearly'),
++            $this->createUrl($siteUrl . '/politica-de-privacidade', '0.3', 'yearly'),
++        ];
++
++        foreach ($posts->findPublishedForSitemap() as $post) {
++            $lastmod = $post->getUpdatedAt()->format('Y-m-d');
++            $urls[] = $this->createUrl(
++                $siteUrl . '/blog/' . rawurlencode($post->getSlug()),
++                '0.6',
++                'monthly',
++                $lastmod
++            );
++        }
++
++        $response = $this->render('seo/sitemap.xml.twig', ['urls' => $urls]);
+ 
+         $response->headers->set('Content-Type', 'application/xml; charset=UTF-8');
+         $response->setPublic();
+@@ -29,4 +52,22 @@ class SitemapController extends AbstractController
+ 
+         return $response;
+     }
++
++    /**
++     * @return array{loc: string, priority: string, changefreq: string, lastmod?: string}
++     */
++    private function createUrl(string $loc, string $priority, string $changefreq, ?string $lastmod = null): array
++    {
++        $url = [
++            'loc' => $loc,
++            'priority' => $priority,
++            'changefreq' => $changefreq,
++        ];
++
++        if ($lastmod !== null) {
++            $url['lastmod'] = $lastmod;
++        }
++
++        return $url;
++    }
+ }
+diff --git a/templates/seo/blog.html.twig b/templates/seo/blog.html.twig
+deleted file mode 100644
+index 3bae8c3..0000000
+--- a/templates/seo/blog.html.twig
++++ /dev/null
+@@ -1,13 +0,0 @@
+-{% extends 'base.html.twig' %}
+-
+-{% block title %}{{ metaTitle }}{% endblock %}
+-
+-{% block content %}
+-    <h1>Blog</h1>
+-
+-    <ul>
+-        {% for slug, post in posts %}
+-            <li><a href="{{ path('seo_blog_post', { slug: slug }) }}">{{ post.title }}</a></li>
+-        {% endfor %}
+-    </ul>
+-{% endblock %}
+diff --git a/templates/seo/blog_post.html.twig b/templates/seo/blog_post.html.twig
+deleted file mode 100644
+index b57fc47..0000000
+--- a/templates/seo/blog_post.html.twig
++++ /dev/null
+@@ -1,12 +0,0 @@
+-{% extends 'base.html.twig' %}
+-
+-{% block title %}{{ metaTitle }}{% endblock %}
+-
+-{% block content %}
+-    <article>
+-        <h1>{{ post.title }}</h1>
+-        <p>{{ post.content }}</p>
+-    </article>
+-
+-    <a href="{{ path('seo_blog') }}">Voltar ao blog</a>
+-{% endblock %}
+diff --git a/templates/seo/home.html.twig b/templates/seo/home.html.twig
+deleted file mode 100644
+index 6a4a1af..0000000
+--- a/templates/seo/home.html.twig
++++ /dev/null
+@@ -1,9 +0,0 @@
+-{% extends 'base.html.twig' %}
+-
+-{% block title %}{{ metaTitle }}{% endblock %}
+-
+-{% block content %}
+-    <h1>Painel SMM para redes sociais</h1>
+-    <p>Compre seguidores, curtidas, visualizações e engajamento para Instagram, TikTok, YouTube e outras plataformas.</p>
+-    <a href="{{ path('seo_services') }}">Ver serviços</a>
+-{% endblock %}
+diff --git a/templates/seo/service_category.html.twig b/templates/seo/service_category.html.twig
+deleted file mode 100644
+index a01d7f6..0000000
+--- a/templates/seo/service_category.html.twig
++++ /dev/null
+@@ -1,18 +0,0 @@
+-{% extends 'base.html.twig' %}
+-
+-{% block title %}{{ metaTitle }}{% endblock %}
+-
+-{% block content %}
+-    <h1>{{ metaTitle|replace({' | Achei Reviews': ''}) }}</h1>
+-    <p>{{ metaDescription }}</p>
+-
+-    {% if services %}
+-        <ul>
+-            {% for slug, service in services %}
+-                <li><a href="{{ path('seo_service', { slug: slug }) }}">{{ service.name }}</a></li>
+-            {% endfor %}
+-        </ul>
+-    {% else %}
+-        <p>Nenhum serviço disponível nesta categoria no momento.</p>
+-    {% endif %}
+-{% endblock %}
+diff --git a/templates/seo/services.html.twig b/templates/seo/services.html.twig
+deleted file mode 100644
+index cb5131f..0000000
+--- a/templates/seo/services.html.twig
++++ /dev/null
+@@ -1,13 +0,0 @@
+-{% extends 'base.html.twig' %}
+-
+-{% block title %}{{ metaTitle }}{% endblock %}
+-
+-{% block content %}
+-    <h1>Serviços para redes sociais</h1>
+-
+-    <ul>
+-        {% for slug, category in categories %}
+-            <li><a href="{{ path('seo_service_category', { platform: slug }) }}">{{ category.title }}</a></li>
+-        {% endfor %}
+-    </ul>
+-{% endblock %}
+-- 
+2.43.0
+
