@@ -1,15 +1,10 @@
 {
-  "$schema": "https://webmcp.org/schemas/ard/v0.91/manifest.json",
   "specVersion": "0.91",
-  "publisher": {
-    "name": "Achei Reviews",
-    "url": "https://acheireviews.com.br/"
-  },
-  "resources": [
+  "entries": [
     {
       "identifier": "urn:air:achei-reviews:site:home",
       "displayName": "Página inicial do Achei Reviews",
-      "type": "website",
+      "type": "text/html",
       "url": "https://acheireviews.com.br/",
       "description": "Apresenta o Achei Reviews, catálogo público de serviços para redes sociais, preços por 1.000 unidades e área do cliente.",
       "representativeQueries": [
@@ -21,7 +16,7 @@
     {
       "identifier": "urn:air:achei-reviews:catalog:services",
       "displayName": "Catálogo público de serviços",
-      "type": "website",
+      "type": "text/html",
       "url": "https://acheireviews.com.br/servicos",
       "description": "Lista pública de serviços disponíveis, com preço por 1.000 unidades, quantidade mínima e quantidade máxima.",
       "representativeQueries": [
@@ -33,7 +28,7 @@
     {
       "identifier": "urn:air:achei-reviews:help:how-it-works",
       "displayName": "Como funciona",
-      "type": "website",
+      "type": "text/html",
       "url": "https://acheireviews.com.br/como-funciona",
       "description": "Explica como consultar o catálogo, criar uma conta, enviar um pedido e acompanhar o status na área do cliente.",
       "representativeQueries": [
@@ -45,7 +40,7 @@
     {
       "identifier": "urn:air:achei-reviews:legal:terms",
       "displayName": "Termos de Uso",
-      "type": "website",
+      "type": "text/html",
       "url": "https://acheireviews.com.br/termos",
       "description": "Regras de uso da plataforma, incluindo conta, pedidos, carteira, uso aceitável, suspensão e limitação de responsabilidade.",
       "representativeQueries": [
@@ -57,7 +52,7 @@
     {
       "identifier": "urn:air:achei-reviews:legal:privacy",
       "displayName": "Política de Privacidade",
-      "type": "website",
+      "type": "text/html",
       "url": "https://acheireviews.com.br/politica-de-privacidade",
       "description": "Explica como o Achei Reviews coleta, utiliza, armazena e protege informações dos usuários.",
       "representativeQueries": [
@@ -69,7 +64,7 @@
     {
       "identifier": "urn:air:achei-reviews:account:register",
       "displayName": "Criar conta",
-      "type": "website",
+      "type": "text/html",
       "url": "https://acheireviews.com.br/cadastro",
       "description": "Página para criar uma conta e acessar pedidos, carteira e área do cliente.",
       "representativeQueries": [
