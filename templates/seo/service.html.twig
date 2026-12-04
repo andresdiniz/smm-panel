@@ -1,0 +1,32 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ metaTitle }}{% endblock %}
+
+{% block content %}
+    <h1>{{ service.name }}</h1>
+    <p>{{ service.metaDescription }}</p>
+
+    <section>
+        <h2>Como funciona</h2>
+        <ol>
+            <li>Escolha a quantidade desejada.</li>
+            <li>Informe o link ou @ do perfil.</li>
+            <li>Finalize o pagamento.</li>
+            <li>Acompanhe a entrega no painel.</li>
+        </ol>
+    </section>
+
+    <section>
+        <h2>Perguntas frequentes</h2>
+        <p><strong>Preciso informar minha senha?</strong> Não.</p>
+        <p><strong>Existe garantia?</strong> Consulte as condições específicas do serviço.</p>
+    </section>
+
+    <a href="{{ path('seo_services') }}">Ver outros serviços</a>
+{% endblock %}
+
+{% block javascripts %}
+    <script type="application/ld+json">
+        {{ jsonLd|json_encode(constant('JSON_UNESCAPED_SLASHES') bitor constant('JSON_UNESCAPED_UNICODE'))|raw }}
+    </script>
+{% endblock %}

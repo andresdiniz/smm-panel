@@ -1,0 +1,55 @@
+seo_home:
+    path: /
+    controller: App\Controller\Seo\HomeController::index
+    methods: [GET]
+
+seo_services:
+    path: /servicos
+    controller: App\Controller\Seo\ServiceController::index
+    methods: [GET]
+
+seo_service_category:
+    path: /servicos/{platform}
+    controller: App\Controller\Seo\ServiceController::category
+    methods: [GET]
+    requirements:
+        platform: instagram|tiktok|youtube|facebook|twitter|x
+
+seo_service:
+    path: /servico/{slug}
+    controller: App\Controller\Seo\ServiceController::show
+    methods: [GET]
+    requirements:
+        slug: '[a-z0-9\-]+'
+
+seo_blog:
+    path: /blog
+    controller: App\Controller\Seo\BlogController::index
+    methods: [GET]
+
+seo_blog_post:
+    path: /blog/{slug}
+    controller: App\Controller\Seo\BlogController::show
+    methods: [GET]
+    requirements:
+        slug: '[a-z0-9\-]+'
+
+seo_faq:
+    path: /faq
+    controller: App\Controller\Seo\FaqController::index
+    methods: [GET]
+
+seo_about:
+    path: /sobre
+    controller: App\Controller\Seo\StaticPageController::about
+    methods: [GET]
+
+seo_contact:
+    path: /contato
+    controller: App\Controller\Seo\StaticPageController::contact
+    methods: [GET]
+
+seo_sitemap:
+    path: /sitemap.xml
+    controller: App\Controller\Seo\SitemapController::index
+    methods: [GET]

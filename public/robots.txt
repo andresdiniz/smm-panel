@@ -1,4 +1,11 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /login
+Disallow: /register
+Disallow: /api
+Disallow: /webhook
+Disallow: /_profiler
+Disallow: /_wdt
+
 Sitemap: https://acheireviews.com.br/sitemap.xml

@@ -1,0 +1,20 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ metaTitle }}{% endblock %}
+
+{% block content %}
+    <h1>Perguntas frequentes</h1>
+
+    {% for item in questions %}
+        <section>
+            <h2>{{ item.question }}</h2>
+            <p>{{ item.answer }}</p>
+        </section>
+    {% endfor %}
+{% endblock %}
+
+{% block javascripts %}
+    <script type="application/ld+json">
+        {{ jsonLd|json_encode(constant('JSON_UNESCAPED_SLASHES') bitor constant('JSON_UNESCAPED_UNICODE'))|raw }}
+    </script>
+{% endblock %}

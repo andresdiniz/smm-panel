@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ metaTitle }}{% endblock %}
+
+{% block content %}
+    <article>
+        <h1>{{ post.title }}</h1>
+        <p>{{ post.content }}</p>
+    </article>
+
+    <a href="{{ path('seo_blog') }}">Voltar ao blog</a>
+{% endblock %}
