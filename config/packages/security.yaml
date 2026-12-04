@@ -52,4 +52,7 @@ security:
         - { path: ^/admin, roles: ROLE_ADMIN }
         - { path: ^/dashboard, roles: ROLE_USER }
         - { path: ^/api/admin, roles: ROLE_ADMIN }
+        - { path: ^/api/ai/health$, roles: PUBLIC_ACCESS }
+        - { path: ^/api/ai/services$, roles: PUBLIC_ACCESS }
+        - { path: ^/api/ai/order/preview$, roles: PUBLIC_ACCESS }
         - { path: ^/api, roles: IS_AUTHENTICATED_FULLY }
