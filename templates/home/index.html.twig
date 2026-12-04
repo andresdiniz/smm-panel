@@ -34,7 +34,34 @@
         </aside>
     </section>
 
-    <section class="home-section" aria-labelledby="benefits-title" data-reveal>
+    <section class="home-section home-intro" aria-labelledby="intro-title" data-reveal>
+        <h2 id="intro-title">O que é o PulseSMM</h2>
+        <div class="home-intro__text">
+            <p>O PulseSMM é um painel para quem quer contratar serviços para redes sociais com informação clara desde o início. Todo serviço do catálogo mostra o preço por 1.000 unidades, a quantidade mínima e a quantidade máxima, para você comparar antes de decidir.</p>
+            <p>Você pode consultar o catálogo sem criar conta. Para enviar um pedido, basta cadastrar-se, adicionar saldo na carteira e informar o link público do perfil ou da publicação. O andamento de cada pedido fica disponível na área do cliente.</p>
+            <p>Em nenhum momento pedimos a senha das suas redes sociais.</p>
+        </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="audience-title" data-reveal>
+        <h2 id="audience-title">Para quem é</h2>
+        <div class="home-grid">
+            <article class="home-card">
+                <h3>Criadores de conteúdo</h3>
+                <p>Para quem quer comparar opções e acompanhar cada pedido em um só painel.</p>
+            </article>
+            <article class="home-card">
+                <h3>Pequenos negócios</h3>
+                <p>Para quem precisa de preços claros e controle do saldo antes de investir.</p>
+            </article>
+            <article class="home-card">
+                <h3>Agências e freelancers</h3>
+                <p>Para quem gerencia vários perfis e quer histórico organizado de pedidos.</p>
+            </article>
+        </div>
+    </section>
+
+    <section class="home-section home-section--alt" aria-labelledby="benefits-title" data-reveal>
         <h2 id="benefits-title">Por que usar o PulseSMM</h2>
         <div class="home-grid">
             <article class="home-card">
@@ -50,13 +77,14 @@
                 <p>Acompanhe saldo e movimentações em um só lugar.</p>
             </article>
             <article class="home-card">
-                <h3>Privacidade</h3>
-                <p>Você informa apenas links públicos. Nunca solicitamos senhas de redes sociais.</p>
+                <h3>Páginas por serviço</h3>
+                <p>Cada serviço tem uma página própria com descrição, preço e limites de quantidade.</p>
             </article>
         </div>
+        <p class="home-more"><a href="{{ path('app_catalog') }}">Ver todos os serviços →</a></p>
     </section>
 
-    <section class="home-section home-section--alt" aria-labelledby="how-title" data-reveal>
+    <section class="home-section" aria-labelledby="how-title" data-reveal>
         <h2 id="how-title">Como funciona</h2>
         <ol class="home-timeline">
             <li><span class="home-timeline__n">1</span><div><h3>Explore o catálogo</h3><p>Consulte os serviços disponíveis sem criar conta.</p></div></li>
@@ -65,6 +93,27 @@
             <li><span class="home-timeline__n">4</span><div><h3>Acompanhe o status</h3><p>Veja o andamento no painel do cliente.</p></div></li>
         </ol>
         <p class="home-more"><a href="{{ path('app_how_it_works') }}">Ver detalhes de como funciona →</a></p>
+    </section>
+
+    <section class="home-section home-security" aria-labelledby="security-title" data-reveal>
+        <h2 id="security-title">Segurança e privacidade</h2>
+        <ul class="home-checklist">
+            <li>Nunca solicitamos senha de redes sociais.</li>
+            <li>Você informa apenas links públicos de perfis ou publicações.</li>
+            <li>Preços e limites ficam visíveis antes do pedido.</li>
+            <li>Histórico de pedidos e movimentações disponíveis na sua conta.</li>
+        </ul>
+        <p class="home-more">Leia os <a href="{{ path('app_terms') }}">Termos</a> e a <a href="{{ path('app_privacy') }}">Política de Privacidade</a>.</p>
+    </section>
+
+    <section class="home-section home-section--alt" aria-labelledby="glossary-title" data-reveal>
+        <h2 id="glossary-title">Entenda os termos</h2>
+        <dl class="home-glossary">
+            <div><dt>Preço por 1.000</dt><dd>Valor cobrado a cada 1.000 unidades do serviço. O total do pedido é proporcional à quantidade escolhida.</dd></div>
+            <div><dt>Quantidade mínima e máxima</dt><dd>Limites aceitos em cada pedido de um serviço, informados na página do serviço.</dd></div>
+            <div><dt>Link público</dt><dd>Endereço do perfil ou da publicação que receberá o serviço. Deve estar acessível publicamente.</dd></div>
+            <div><dt>Carteira</dt><dd>Saldo da sua conta usado para pagar pedidos, com histórico de movimentações.</dd></div>
+        </dl>
     </section>
 
     <section class="home-section" aria-labelledby="faq-title" data-reveal>
@@ -85,6 +134,14 @@
             <details>
                 <summary>Preciso de conta para fazer um pedido?</summary>
                 <p>Sim. A conta é necessária para enviar pedidos e usar a carteira.</p>
+            </details>
+            <details>
+                <summary>O que significa preço por 1.000 unidades?</summary>
+                <p>É o valor cobrado a cada 1.000 unidades de um serviço. O total do pedido é proporcional à quantidade escolhida, respeitando o mínimo e o máximo do serviço.</p>
+            </details>
+            <details>
+                <summary>O que preciso para fazer um pedido?</summary>
+                <p>Você precisa de uma conta, saldo na carteira, a quantidade desejada e o link público do perfil ou da publicação.</p>
             </details>
         </div>
     </section>
@@ -151,6 +208,16 @@
                     "@type": "Question",
                     "name": "Preciso de conta para fazer um pedido?",
                     "acceptedAnswer": { "@type": "Answer", "text": "Sim. A conta é necessária para enviar pedidos e usar a carteira." }
+                },
+                {
+                    "@type": "Question",
+                    "name": "O que significa preço por 1.000 unidades?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "É o valor cobrado a cada 1.000 unidades de um serviço. O total do pedido é proporcional à quantidade escolhida, respeitando o mínimo e o máximo do serviço." }
+                },
+                {
+                    "@type": "Question",
+                    "name": "O que preciso para fazer um pedido?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Você precisa de uma conta, saldo na carteira, a quantidade desejada e o link público do perfil ou da publicação." }
                 }
             ]
         }
