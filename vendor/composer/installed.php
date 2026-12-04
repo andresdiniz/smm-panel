@@ -3,7 +3,7 @@
         'name' => 'andresdiniz/smm-panel',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '696fa7db05f725d5141bf66954ae68e5fc154d80',
+        'reference' => 'afc7dd1bab056b43d4ea2797624a2f9db9d61593',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         'andresdiniz/smm-panel' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '696fa7db05f725d5141bf66954ae68e5fc154d80',
+            'reference' => 'afc7dd1bab056b43d4ea2797624a2f9db9d61593',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
