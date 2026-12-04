@@ -61,7 +61,12 @@
             "symfony/flex": true,
             "symfony/runtime": true
         },
-        "sort-packages": true
+        "sort-packages": true,
+        "optimize-autoloader": true,
+        "preferred-install": "dist",
+        "audit": {
+            "abandoned": "report"
+        }
     },
     "autoload": {
         "psr-4": {
@@ -74,13 +79,26 @@
         }
     },
     "scripts": {
-        "post-install-cmd": ["@auto-scripts"],
-        "post-update-cmd": ["@auto-scripts"],
+        "post-install-cmd": [
+            "@auto-scripts"
+        ],
+        "post-update-cmd": [
+            "@auto-scripts"
+        ],
         "auto-scripts": {
             "cache:clear": "symfony-cmd",
-            "assets:install %PUBLIC_DIR%": "symfony-cmd",
-            "importmap:install": "symfony-cmd"
-        }
+            "assets:install %PUBLIC_DIR%": "symfony-cmd"
+        },
+        "importmap": [
+            "importmap:install"
+        ],
+        "deploy": [
+            "@auto-scripts",
+            "importmap:install"
+        ],
+        "test": [
+            "php bin/phpunit"
+        ]
     },
     "extra": {
         "symfony": {
