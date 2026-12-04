@@ -11,6 +11,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpKernel\KernelInterface;
 
 #[AsCommand(
     name: 'app:seo:refresh-services',
@@ -23,6 +24,7 @@ class RefreshSeoPagesCommand extends Command
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly Filesystem $filesystem,
+        private readonly KernelInterface $kernel,
     ) {
         parent::__construct();
     }
@@ -65,8 +67,7 @@ class RefreshSeoPagesCommand extends Command
             ];
         }
 
-        $projectDir = $this->getParameter('kernel.project_dir');
-        $publicDir = $projectDir . '/public';
+        $publicDir = $this->kernel->getProjectDir() . '/public';
 
         $this->filesystem->dumpFile(
             $publicDir . '/ai-catalog.json',
