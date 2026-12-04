@@ -2,6 +2,8 @@
 
 {% block title %}{{ service.name }} | Achei Reviews{% endblock %}
 
+{% block description %}{{ service.description ?: 'Compre ' ~ service.name ~ ' no Achei Reviews. Escolha a quantidade, informe o link público e acompanhe a entrega.' }}{% endblock %}
+
 {% block content %}
     <main>
         <article>
@@ -36,18 +38,102 @@
             <script type="application/ld+json">
             {
                 "@context": "https://schema.org",
-                "@type": "Product",
-                "name": {{ service.name|json_encode|raw }},
-                "description": {{ (service.description ?: service.name)|json_encode|raw }},
-                "url": "https://acheireviews.com.br/servico/{{ service.id }}",
-                "brand": { "@type": "Brand", "name": "Achei Reviews" },
-                "offers": {
-                    "@type": "Offer",
-                    "price": "{{ (service.pricePerThousandCents / 100)|number_format(2, '.', '') }}",
-                    "priceCurrency": "BRL",
-                    "availability": "https://schema.org/InStock",
-                    "url": "https://acheireviews.com.br/servico/{{ service.id }}"
-                }
+                "@graph": [
+                    {
+                        "@type": "Organization",
+                        "@id": "https://acheireviews.com.br/#organization",
+                        "name": "Achei Reviews",
+                        "url": "https://acheireviews.com.br/",
+                        "logo": "https://acheireviews.com.br/favicon.svg"
+                    },
+                    {
+                        "@type": "WebSite",
+                        "@id": "https://acheireviews.com.br/#website",
+                        "url": "https://acheireviews.com.br/",
+                        "name": "Achei Reviews",
+                        "publisher": { "@id": "https://acheireviews.com.br/#organization" },
+                        "inLanguage": "pt-BR"
+                    },
+                    {
+                        "@type": "BreadcrumbList",
+                        "@id": "https://acheireviews.com.br/servico/{{ service.id }}#breadcrumb",
+                        "itemListElement": [
+                            {
+                                "@type": "ListItem",
+                                "position": 1,
+                                "name": "Início",
+                                "item": "https://acheireviews.com.br/"
+                            },
+                            {
+                                "@type": "ListItem",
+                                "position": 2,
+                                "name": "Serviços",
+                                "item": "https://acheireviews.com.br/servicos"
+                            },
+                            {
+                                "@type": "ListItem",
+                                "position": 3,
+                                "name": {{ service.name|json_encode|raw }},
+                                "item": "https://acheireviews.com.br/servico/{{ service.id }}"
+                            }
+                        ]
+                    },
+                    {
+                        "@type": "Product",
+                        "@id": "https://acheireviews.com.br/servico/{{ service.id }}#product",
+                        "name": {{ service.name|json_encode|raw }},
+                        "description": {{ (service.description ?: service.name)|json_encode|raw }},
+                        "url": "https://acheireviews.com.br/servico/{{ service.id }}",
+                        "brand": {
+                            "@type": "Brand",
+                            "name": "Achei Reviews"
+                        },
+                        "category": {{ (service.category ?: 'Serviços para redes sociais')|json_encode|raw }},
+                        "offers": {
+                            "@type": "Offer",
+                            "@id": "https://acheireviews.com.br/servico/{{ service.id }}#offer",
+                            "url": "https://acheireviews.com.br/servico/{{ service.id }}",
+                            "priceCurrency": "BRL",
+                            "price": "{{ (service.pricePerThousandCents / 100)|number_format(2, '.', '') }}",
+                            "availability": "https://schema.org/InStock",
+                            "seller": {
+                                "@id": "https://acheireviews.com.br/#organization"
+                            },
+                            "priceSpecification": {
+                                "@type": "UnitPriceSpecification",
+                                "price": "{{ (service.pricePerThousandCents / 100)|number_format(2, '.', '') }}",
+                                "priceCurrency": "BRL",
+                                "referenceQuantity": {
+                                    "@type": "QuantitativeValue",
+                                    "value": 1000,
+                                    "unitText": "unidades"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "@type": "FAQPage",
+                        "@id": "https://acheireviews.com.br/servico/{{ service.id }}#faq",
+                        "mainEntity": [
+                            {
+                                "@type": "Question",
+                                "name": "Preciso informar minha senha?",
+                                "acceptedAnswer": {
+                                    "@type": "Answer",
+                                    "text": "Não. O Achei Reviews não solicita senha de redes sociais."
+                                }
+                            },
+                            {
+                                "@type": "Question",
+                                "name": "Como acompanho o pedido?",
+                                "acceptedAnswer": {
+                                    "@type": "Answer",
+                                    "text": "Após confirmar o pedido, acompanhe o status na área do cliente."
+                                }
+                            }
+                        ]
+                    }
+                ]
             }
             </script>
         </article>
