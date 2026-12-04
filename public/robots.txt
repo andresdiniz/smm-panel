@@ -8,4 +8,13 @@ Disallow: /webhook
 Disallow: /_profiler
 Disallow: /_wdt
 
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Disallow: /
+
 Sitemap: https://acheireviews.com.br/sitemap.xml

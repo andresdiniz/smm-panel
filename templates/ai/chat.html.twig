@@ -1,0 +1,44 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Assistente de compras | Achei Reviews{% endblock %}
+
+{% block content %}
+    <h1>Assistente de compras</h1>
+    <p>Descreva o que você quer comprar. Exemplo: “quero 1.000 seguidores brasileiros para https://instagram.com/meuperfil”.</p>
+
+    <div id="ai-chat"></div>
+
+    <form id="ai-form">
+        <input type="text" id="ai-message" placeholder="Ex: quero 1.000 seguidores para meu Instagram" required>
+        <button type="submit">Enviar</button>
+    </form>
+
+    <div id="ai-result"></div>
+{% endblock %}
+
+{% block javascripts %}
+    <script>
+        document.getElementById('ai-form').addEventListener('submit', async function (event) {
+            event.preventDefault();
+
+            const message = document.getElementById('ai-message').value;
+            const result = document.getElementById('ai-result');
+            result.textContent = 'Consultando serviços...';
+
+            const response = await fetch('/api/ai/services');
+            const data = await response.json();
+
+            if (!data.services || data.services.length === 0) {
+                result.textContent = 'Nenhum serviço disponível no momento.';
+                return;
+            }
+
+            const list = data.services.map(service =>
+                `${service.name} — a partir de R$ ${service.price_per_1000.toFixed(2)} por 1.000`
+            ).join('\n');
+
+            result.textContent = 'Serviços disponíveis:\n\n' + list +
+                '\n\nAbra o serviço desejado para informar a quantidade e finalizar a compra.';
+        });
+    </script>
+{% endblock %}
