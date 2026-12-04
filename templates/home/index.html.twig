@@ -1,52 +1,164 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}PulseSMM — serviços para suas redes sociais{% endblock %}
-{% block description %}Conheça serviços para redes sociais, consulte preços no catálogo público e gerencie seus pedidos em um só lugar.{% endblock %}
+{% block title %}PulseSMM | Serviços para redes sociais com catálogo e preços públicos{% endblock %}
+{% block description %}Consulte o catálogo público de serviços para redes sociais, compare preços por 1.000 unidades e acompanhe seus pedidos e sua carteira em um painel simples.{% endblock %}
+
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset('css/home.css') }}">
+{% endblock %}
 
 {% block body %}
-<main class="home-page">
-    <section class="hero">
-        <div class="hero-copy">
-            <p class="eyebrow">PulseSMM</p>
-            <h1>Encontre serviços para impulsionar sua presença nas redes sociais</h1>
-            <p>Explore o catálogo, compare os serviços disponíveis e acompanhe seus pedidos em uma área simples e organizada.</p>
-            <div class="hero-actions">
-                <a class="btn btn-primary" href="{{ path('app_catalog') }}">Explorar serviços</a>
-                <a class="btn btn-secondary" href="{{ path('app_how_it_works') }}">Como funciona</a>
+<main class="home-page" id="main-content">
+    <section class="home-hero" aria-labelledby="home-title">
+        <div class="home-hero__copy">
+            <p class="home-eyebrow">Catálogo público · Sem pedir senha</p>
+            <h1 id="home-title">Serviços para redes sociais com preços claros e pedidos fáceis de acompanhar</h1>
+            <p class="home-lead">Veja serviços, quantidades mínimas e máximas e o valor por 1.000 unidades antes de criar a conta. Depois, acompanhe cada pedido e sua carteira no painel.</p>
+            <div class="home-actions">
+                <a class="btn btn-primary btn-lg" href="{{ path('app_catalog') }}">Explorar serviços</a>
+                <a class="btn btn-secondary btn-lg" href="{{ path('app_register') }}">Criar conta</a>
             </div>
-        </div>
-        <div class="hero-card">
-            <h2>Comece em poucos passos</h2>
-            <ul>
-                <li>Consulte serviços e preços sem criar conta.</li>
-                <li>Crie sua conta para enviar um pedido.</li>
-                <li>Acompanhe o andamento pelo painel.</li>
+            <ul class="home-trust" aria-label="Diferenciais">
+                <li>Preços visíveis sem login</li>
+                <li>Não pedimos senha de redes sociais</li>
+                <li>Status do pedido no painel</li>
             </ul>
         </div>
+        <aside class="home-steps-card" aria-label="Comece em 3 passos">
+            <h2>Comece em 3 passos</h2>
+            <ol>
+                <li><strong>Escolha</strong><span>Compare serviços e preços no catálogo.</span></li>
+                <li><strong>Informe o link</strong><span>Use o link público do perfil ou da publicação.</span></li>
+                <li><strong>Acompanhe</strong><span>Veja o andamento na área do cliente.</span></li>
+            </ol>
+        </aside>
     </section>
 
-    <section class="feature-grid">
-        <article>
-            <h2>Catálogo transparente</h2>
-            <p>Veja preços, quantidades mínimas e máximas antes de fazer seu pedido.</p>
-        </article>
-        <article>
-            <h2>Pedidos organizados</h2>
-            <p>Consulte o histórico e o status dos pedidos na sua conta.</p>
-        </article>
-        <article>
-            <h2>Área do cliente</h2>
-            <p>Gerencie sua carteira e acompanhe as movimentações em um só lugar.</p>
-        </article>
+    <section class="home-section" aria-labelledby="benefits-title" data-reveal>
+        <h2 id="benefits-title">Por que usar o PulseSMM</h2>
+        <div class="home-grid">
+            <article class="home-card">
+                <h3>Catálogo transparente</h3>
+                <p>Preço por 1.000 unidades, quantidade mínima e máxima aparecem antes de qualquer pedido.</p>
+            </article>
+            <article class="home-card">
+                <h3>Pedidos organizados</h3>
+                <p>Consulte o histórico e o status dos pedidos na sua conta.</p>
+            </article>
+            <article class="home-card">
+                <h3>Carteira no painel</h3>
+                <p>Acompanhe saldo e movimentações em um só lugar.</p>
+            </article>
+            <article class="home-card">
+                <h3>Privacidade</h3>
+                <p>Você informa apenas links públicos. Nunca solicitamos senhas de redes sociais.</p>
+            </article>
+        </div>
     </section>
 
-    <section class="public-cta">
-        <h2>Pronto para começar?</h2>
-        <p>Veja o catálogo público ou crie uma conta para acessar os pedidos.</p>
-        <div class="hero-actions">
-            <a class="btn btn-secondary" href="{{ path('app_catalog') }}">Ver catálogo</a>
-            <a class="btn btn-primary" href="{{ path('app_register') }}">Criar conta</a>
+    <section class="home-section home-section--alt" aria-labelledby="how-title" data-reveal>
+        <h2 id="how-title">Como funciona</h2>
+        <ol class="home-timeline">
+            <li><span class="home-timeline__n">1</span><div><h3>Explore o catálogo</h3><p>Consulte os serviços disponíveis sem criar conta.</p></div></li>
+            <li><span class="home-timeline__n">2</span><div><h3>Crie sua conta</h3><p>O cadastro libera pedidos e carteira.</p></div></li>
+            <li><span class="home-timeline__n">3</span><div><h3>Envie o pedido</h3><p>Escolha a quantidade e informe o link público.</p></div></li>
+            <li><span class="home-timeline__n">4</span><div><h3>Acompanhe o status</h3><p>Veja o andamento no painel do cliente.</p></div></li>
+        </ol>
+        <p class="home-more"><a href="{{ path('app_how_it_works') }}">Ver detalhes de como funciona →</a></p>
+    </section>
+
+    <section class="home-section" aria-labelledby="faq-title" data-reveal>
+        <h2 id="faq-title">Perguntas frequentes</h2>
+        <div class="home-faq">
+            <details>
+                <summary>Preciso informar minha senha?</summary>
+                <p>Não. O PulseSMM não solicita senha de redes sociais. Você informa apenas o link público do perfil ou da publicação.</p>
+            </details>
+            <details>
+                <summary>Posso ver os preços sem criar conta?</summary>
+                <p>Sim. O catálogo é público e mostra preço por 1.000 unidades, quantidade mínima e máxima de cada serviço.</p>
+            </details>
+            <details>
+                <summary>Como acompanho meu pedido?</summary>
+                <p>Depois de confirmar o pedido, acompanhe o status na área do cliente.</p>
+            </details>
+            <details>
+                <summary>Preciso de conta para fazer um pedido?</summary>
+                <p>Sim. A conta é necessária para enviar pedidos e usar a carteira.</p>
+            </details>
+        </div>
+    </section>
+
+    <section class="home-cta" aria-labelledby="cta-title" data-reveal>
+        <h2 id="cta-title">Pronto para começar?</h2>
+        <p>Veja o catálogo público ou crie uma conta para acessar pedidos e carteira.</p>
+        <div class="home-actions home-actions--center">
+            <a class="btn btn-secondary btn-lg" href="{{ path('app_catalog') }}">Ver catálogo</a>
+            <a class="btn btn-primary btn-lg" href="{{ path('app_register') }}">Criar conta</a>
         </div>
     </section>
 </main>
+
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "Organization",
+            "@id": "https://acheireviews.com.br/#organization",
+            "name": "Achei Reviews",
+            "alternateName": "PulseSMM",
+            "url": "https://acheireviews.com.br/",
+            "logo": "https://acheireviews.com.br/favicon.svg"
+        },
+        {
+            "@type": "WebSite",
+            "@id": "https://acheireviews.com.br/#website",
+            "url": "https://acheireviews.com.br/",
+            "name": "Achei Reviews",
+            "inLanguage": "pt-BR",
+            "publisher": { "@id": "https://acheireviews.com.br/#organization" }
+        },
+        {
+            "@type": "WebPage",
+            "@id": "https://acheireviews.com.br/#webpage",
+            "url": "https://acheireviews.com.br/",
+            "name": "Serviços para redes sociais com catálogo e preços públicos",
+            "isPartOf": { "@id": "https://acheireviews.com.br/#website" },
+            "about": { "@id": "https://acheireviews.com.br/#organization" },
+            "inLanguage": "pt-BR"
+        },
+        {
+            "@type": "FAQPage",
+            "@id": "https://acheireviews.com.br/#faq",
+            "mainEntity": [
+                {
+                    "@type": "Question",
+                    "name": "Preciso informar minha senha?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Não. O PulseSMM não solicita senha de redes sociais. Você informa apenas o link público do perfil ou da publicação." }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Posso ver os preços sem criar conta?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Sim. O catálogo é público e mostra preço por 1.000 unidades, quantidade mínima e máxima de cada serviço." }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Como acompanho meu pedido?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Depois de confirmar o pedido, acompanhe o status na área do cliente." }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Preciso de conta para fazer um pedido?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Sim. A conta é necessária para enviar pedidos e usar a carteira." }
+                }
+            ]
+        }
+    ]
+}
+</script>
+{% endblock %}
+
+{% block javascripts %}
+    <script src="{{ asset('js/home.js') }}" defer></script>
 {% endblock %}
