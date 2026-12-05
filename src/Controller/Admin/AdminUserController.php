@@ -94,7 +94,7 @@ class AdminUserController extends AbstractController
     public function toggle(User $user, Request $request): Response
     {
         if ($this->isCsrfTokenValid('toggle_user_'.$user->getId(), $request->request->get('_token'))) {
-            $user->setIsActive(!$user->isActive());
+            $user->setActive(!$user->isActive());
             $this->em->flush();
             $this->addFlash('success', 'Status do usuário alterado.');
         }
