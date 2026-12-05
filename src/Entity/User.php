@@ -33,6 +33,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column]
     private string $password;
 
+    #[ORM\Column(length: 64, unique: true, nullable: true)]
+    private ?string $googleId = null;
+
     #[ORM\Column(options: ['default' => true])]
     private bool $active = true;
 
@@ -51,7 +54,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\OneToOne(mappedBy: 'user', cascade: ['persist', 'remove'])]
     private ?Wallet $wallet = null;
 
-    // ── Affiliate fields ────────────────────────────────────────────────────
+    // ── Affiliate fields ────────────────────────────────────────────────────────────
 
     /** Código único do afiliado (ex: "ab3f9x") */
     #[ORM\Column(length: 16, unique: true, nullable: true)]
@@ -77,7 +80,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\OneToMany(mappedBy: 'affiliate', targetEntity: AffiliateCommission::class, cascade: ['remove'])]
     private Collection $affiliateCommissions;
 
-    // ────────────────────────────────────────────────────────────────────────
+    // ──────────────────────────────────────────────────────────────────────
 
     public function __construct()
     {
@@ -105,6 +108,8 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getId(): ?int { return $this->id; }
     public function getEmail(): string { return $this->email; }
     public function setEmail(string $email): static { $this->email = $email; return $this; }
+    public function getGoogleId(): ?string { return $this->googleId; }
+    public function setGoogleId(?string $googleId): static { $this->googleId = $googleId; return $this; }
     public function isActive(): bool { return $this->active; }
     public function setActive(bool $active): static { $this->active = $active; return $this; }
     public function hasMarketingConsent(): bool { return $this->marketingConsent; }
@@ -133,7 +138,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getWallet(): ?Wallet { return $this->wallet; }
     public function setWallet(?Wallet $wallet): static { $this->wallet = $wallet; return $this; }
 
-    // ── Affiliate getters/setters ────────────────────────────────────────────
+    // ── Affiliate getters/setters ───────────────────────────────────────────────────────
 
     public function getAffiliateCode(): ?string { return $this->affiliateCode; }
     public function setAffiliateCode(?string $code): static { $this->affiliateCode = $code; return $this; }
