@@ -25,14 +25,21 @@ class GoogleAuthController extends AbstractController
     private const TOKEN_URL    = 'https://oauth2.googleapis.com/token';
     private const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 
+    private ?string $clientId;
+    private ?string $clientSecret;
+    private ?string $redirectUriOverride;
+
     public function __construct(
         private readonly HttpClientInterface $http,
         private readonly EntityManagerInterface $em,
         private readonly Security $security,
-        #[Autowire(env: 'default::GOOGLE_CLIENT_ID')] private readonly ?string $clientId,
-        #[Autowire(env: 'default::GOOGLE_CLIENT_SECRET')] private readonly ?string $clientSecret,
-        #[Autowire(env: 'default::GOOGLE_REDIRECT_URI')] private readonly ?string $redirectUriOverride,
+        #[Autowire(env: 'default::GOOGLE_CLIENT_ID')] ?string $clientId,
+        #[Autowire(env: 'default::GOOGLE_CLIENT_SECRET')] ?string $clientSecret,
+        #[Autowire(env: 'default::GOOGLE_REDIRECT_URI')] ?string $redirectUriOverride,
     ) {
+        $this->clientId            = self::clean($clientId);
+        $this->clientSecret        = self::clean($clientSecret);
+        $this->redirectUriOverride = self::clean($redirectUriOverride);
     }
 
     #[Route('/connect/google', name: 'app_google_start', methods: ['GET'])]
@@ -146,6 +153,21 @@ class GoogleAuthController extends AbstractController
         }
 
         return $uri;
+    }
+
+    private static function clean(?string $value): ?string
+    {
+        $value = trim((string) $value);
+
+        if (preg_match('/^\[[^\]]*\]\(([^)]*)\)$/', $value, $m)) {
+            $value = $m[1];
+        } elseif (preg_match('/^\[([^\]]*)\]$/', $value, $m)) {
+            $value = $m[1];
+        }
+
+        $value = trim($value, " \t\n\r\0\x0B\"'");
+
+        return $value === '' ? null : $value;
     }
 
     private function fail(string $message): RedirectResponse
