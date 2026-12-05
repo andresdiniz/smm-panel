@@ -1,6 +1,6 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Novo pedido — PulseSMM{% endblock %}
+{% block title %}Novo pedido — {{ site_name }}{% endblock %}
 {% block page_title %}Novo pedido{% endblock %}
 
 {% block content %}
@@ -53,7 +53,7 @@
 
   {# ── FORMULÁRIO ── #}
   <div class="on-form-wrap">
-    <form method="post" action="{{ path('app_order_create') }}" class="on-form" id="orderForm" toolname="create_order_achei_reviews" tooldescription="Preenche um pedido de serviço no Achei Reviews. A confirmação, autenticação e o pagamento permanecem sob controle do usuário.">
+    <form method="post" action="{{ path('app_order_create') }}" class="on-form" id="orderForm" toolname="create_order_pulsesmm" tooldescription="Preenche um pedido de serviço no {{ site_name }}. A confirmação, autenticação e o pagamento permanecem sob controle do usuário.">
       <input type="hidden" name="_token" value="{{ csrf_token('order_create') }}">
 
       {# Serviço #}
