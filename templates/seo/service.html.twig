@@ -1,15 +1,15 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}{{ service.name }} | Achei Reviews{% endblock %}
+{% block title %}{{ service.name }} | {{ site_name }}{% endblock %}
 
-{% block description %}{{ service.description ?: 'Compre ' ~ service.name ~ ' no Achei Reviews. Escolha a quantidade, informe o link público e acompanhe a entrega.' }}{% endblock %}
+{% block description %}{{ service.description ?: 'Compre ' ~ service.name ~ ' no ' ~ site_name ~ '. Escolha a quantidade, informe o link público e acompanhe a entrega.' }}{% endblock %}
 
 {% block content %}
     <main>
         <article>
             <h1>{{ service.name }}</h1>
 
-            <p>{{ service.description ?: 'Serviço disponível no Achei Reviews para aumentar sua presença nas redes sociais.' }}</p>
+            <p>{{ service.description ?: 'Serviço disponível no ' ~ site_name ~ ' para aumentar sua presença nas redes sociais.' }}</p>
 
             <section>
                 <h2>Preço</h2>
@@ -30,7 +30,7 @@
             <section>
                 <h2>Perguntas frequentes</h2>
                 <h3>Preciso informar minha senha?</h3>
-                <p>Não. O Achei Reviews não solicita senha de redes sociais.</p>
+                <p>Não. O {{ site_name }} não solicita senha de redes sociais.</p>
                 <h3>Como acompanho o pedido?</h3>
                 <p>Após confirmar o pedido, acompanhe o status na área do cliente.</p>
             </section>
@@ -41,66 +41,66 @@
                 "@graph": [
                     {
                         "@type": "Organization",
-                        "@id": "https://acheireviews.com.br/#organization",
-                        "name": "Achei Reviews",
-                        "url": "https://acheireviews.com.br/",
-                        "logo": "https://acheireviews.com.br/favicon.svg"
+                        "@id": "{{ site_url }}/#organization",
+                        "name": {{ site_name|json_encode|raw }},
+                        "url": "{{ site_url }}/",
+                        "logo": "{{ site_url }}/favicon.svg"
                     },
                     {
                         "@type": "WebSite",
-                        "@id": "https://acheireviews.com.br/#website",
-                        "url": "https://acheireviews.com.br/",
-                        "name": "Achei Reviews",
-                        "publisher": { "@id": "https://acheireviews.com.br/#organization" },
+                        "@id": "{{ site_url }}/#website",
+                        "url": "{{ site_url }}/",
+                        "name": {{ site_name|json_encode|raw }},
+                        "publisher": { "@id": "{{ site_url }}/#organization" },
                         "inLanguage": "pt-BR"
                     },
                     {
                         "@type": "BreadcrumbList",
-                        "@id": "https://acheireviews.com.br/servico/{{ service.id }}#breadcrumb",
+                        "@id": "{{ site_url }}/servico/{{ service.id }}#breadcrumb",
                         "itemListElement": [
                             {
                                 "@type": "ListItem",
                                 "position": 1,
                                 "name": "Início",
-                                "item": "https://acheireviews.com.br/"
+                                "item": "{{ site_url }}/"
                             },
                             {
                                 "@type": "ListItem",
                                 "position": 2,
                                 "name": "Serviços",
-                                "item": "https://acheireviews.com.br/servicos"
+                                "item": "{{ site_url }}/servicos"
                             },
                             {
                                 "@type": "ListItem",
                                 "position": 3,
                                 "name": {{ service.name|json_encode|raw }},
-                                "item": "https://acheireviews.com.br/servico/{{ service.id }}"
+                                "item": "{{ site_url }}/servico/{{ service.id }}"
                             }
                         ]
                     },
                     {
                         "@type": "Product",
-                        "@id": "https://acheireviews.com.br/servico/{{ service.id }}#product",
+                        "@id": "{{ site_url }}/servico/{{ service.id }}#product",
                         "name": {{ service.name|json_encode|raw }},
                         "description": {{ (service.description ?: service.name)|json_encode|raw }},
-                        "url": "https://acheireviews.com.br/servico/{{ service.id }}",
+                        "url": "{{ site_url }}/servico/{{ service.id }}",
                         "image": [
-                            "https://acheireviews.com.br/assets/images/service-default.jpg"
+                            "{{ site_url }}/assets/images/service-default.jpg"
                         ],
                         "brand": {
                             "@type": "Brand",
-                            "name": "Achei Reviews"
+                            "name": {{ site_name|json_encode|raw }}
                         },
                         "category": {{ (service.category ?: 'Serviços para redes sociais')|json_encode|raw }},
                         "offers": {
                             "@type": "Offer",
-                            "@id": "https://acheireviews.com.br/servico/{{ service.id }}#offer",
-                            "url": "https://acheireviews.com.br/servico/{{ service.id }}",
+                            "@id": "{{ site_url }}/servico/{{ service.id }}#offer",
+                            "url": "{{ site_url }}/servico/{{ service.id }}",
                             "priceCurrency": "BRL",
                             "price": "{{ (service.pricePerThousandCents / 100)|number_format(2, '.', '') }}",
                             "availability": "https://schema.org/InStock",
                             "seller": {
-                                "@id": "https://acheireviews.com.br/#organization"
+                                "@id": "{{ site_url }}/#organization"
                             },
                             "priceSpecification": {
                                 "@type": "UnitPriceSpecification",
@@ -116,14 +116,14 @@
                     },
                     {
                         "@type": "FAQPage",
-                        "@id": "https://acheireviews.com.br/servico/{{ service.id }}#faq",
+                        "@id": "{{ site_url }}/servico/{{ service.id }}#faq",
                         "mainEntity": [
                             {
                                 "@type": "Question",
                                 "name": "Preciso informar minha senha?",
                                 "acceptedAnswer": {
                                     "@type": "Answer",
-                                    "text": "Não. O Achei Reviews não solicita senha de redes sociais."
+                                    "text": "Não. O {{ site_name }} não solicita senha de redes sociais."
                                 }
                             },
                             {

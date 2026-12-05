@@ -11,9 +11,12 @@ class FaqController extends AbstractController
     #[Route('/faq', name: 'seo_faq', methods: ['GET'])]
     public function index(): Response
     {
+        $siteName = (string) $this->getParameter('seo.site_name');
+        $siteUrl = (string) $this->getParameter('seo.site_url');
+
         $questions = [
             [
-                'question' => 'O Achei Reviews é seguro?',
+                'question' => sprintf('O %s é seguro?', $siteName),
                 'answer' => 'Sim. O painel não solicita senha das redes sociais e processa pedidos por serviços selecionados na plataforma.',
             ],
             [
@@ -27,9 +30,9 @@ class FaqController extends AbstractController
         ];
 
         return $this->render('seo/faq.html.twig', [
-            'metaTitle' => 'Perguntas frequentes | Achei Reviews',
-            'metaDescription' => 'Dúvidas sobre segurança, entrega, pagamento e uso do painel Achei Reviews.',
-            'canonicalUrl' => 'https://acheireviews.com.br/faq',
+            'metaTitle' => sprintf('Perguntas frequentes | %s', $siteName),
+            'metaDescription' => sprintf('Dúvidas sobre segurança, entrega, pagamento e uso do painel %s.', $siteName),
+            'canonicalUrl' => $siteUrl . '/faq',
             'questions' => $questions,
             'jsonLd' => $this->buildFaqJsonLd($questions),
         ]);

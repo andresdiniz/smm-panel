@@ -1,7 +1,7 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Entrar — PulseSMM{% endblock %}
-{% block description %}Acesse sua conta PulseSMM com uma interface rápida, elegante e otimizada para mobile.{% endblock %}
+{% block title %}Entrar — {{ site_name }}{% endblock %}
+{% block description %}Acesse sua conta {{ site_name }} com uma interface rápida, elegante e otimizada para mobile.{% endblock %}
 
 {% block body %}
 <section class="auth-page">
@@ -35,7 +35,7 @@
                 <div class="alert alert--error">{{ error.messageKey|trans(error.messageData, 'security') }}</div>
             {% endif %}
 
-            <form method="post" class="auth-form" toolname="login_achei_reviews" tooldescription="Autentica o usuário no Achei Reviews usando e-mail e senha. A confirmação do envio permanece sob controle do usuário.">
+            <form method="post" class="auth-form" toolname="login_pulsesmm" tooldescription="Autentica o usuário no {{ site_name }} usando e-mail e senha. A confirmação do envio permanece sob controle do usuário.">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
 
                 <label class="field">

@@ -2,19 +2,19 @@
   "specVersion": "0.91",
   "entries": [
     {
-      "identifier": "urn:air:achei-reviews:site:home",
-      "displayName": "Página inicial do Achei Reviews",
+      "identifier": "urn:air:pulsesmm:site:home",
+      "displayName": "Página inicial do PulseSMM",
       "type": "text/html",
       "url": "https://acheireviews.com.br/",
-      "description": "Apresenta o Achei Reviews, catálogo público de serviços para redes sociais, preços por 1.000 unidades e área do cliente.",
+      "description": "Apresenta o PulseSMM, catálogo público de serviços para redes sociais, preços por 1.000 unidades e área do cliente.",
       "representativeQueries": [
-        "O que é o Achei Reviews?",
+        "O que é o PulseSMM?",
         "Como começar a usar o painel?",
         "Quais serviços estão disponíveis?"
       ]
     },
     {
-      "identifier": "urn:air:achei-reviews:catalog:services",
+      "identifier": "urn:air:pulsesmm:catalog:services",
       "displayName": "Catálogo público de serviços",
       "type": "text/html",
       "url": "https://acheireviews.com.br/servicos",
@@ -26,19 +26,19 @@
       ]
     },
     {
-      "identifier": "urn:air:achei-reviews:help:how-it-works",
+      "identifier": "urn:air:pulsesmm:help:how-it-works",
       "displayName": "Como funciona",
       "type": "text/html",
       "url": "https://acheireviews.com.br/como-funciona",
       "description": "Explica como consultar o catálogo, criar uma conta, enviar um pedido e acompanhar o status na área do cliente.",
       "representativeQueries": [
-        "Como funciona o Achei Reviews?",
+        "Como funciona o PulseSMM?",
         "Como faço um pedido?",
         "Como acompanho meu pedido?"
       ]
     },
     {
-      "identifier": "urn:air:achei-reviews:legal:terms",
+      "identifier": "urn:air:pulsesmm:legal:terms",
       "displayName": "Termos de Uso",
       "type": "text/html",
       "url": "https://acheireviews.com.br/termos",
@@ -50,19 +50,19 @@
       ]
     },
     {
-      "identifier": "urn:air:achei-reviews:legal:privacy",
+      "identifier": "urn:air:pulsesmm:legal:privacy",
       "displayName": "Política de Privacidade",
       "type": "text/html",
       "url": "https://acheireviews.com.br/politica-de-privacidade",
-      "description": "Explica como o Achei Reviews coleta, utiliza, armazena e protege informações dos usuários.",
+      "description": "Explica como o PulseSMM coleta, utiliza, armazena e protege informações dos usuários.",
       "representativeQueries": [
-        "Como o Achei Reviews usa meus dados?",
+        "Como o PulseSMM usa meus dados?",
         "Quais dados são coletados?",
         "Como funciona a privacidade?"
       ]
     },
     {
-      "identifier": "urn:air:achei-reviews:account:register",
+      "identifier": "urn:air:pulsesmm:account:register",
       "displayName": "Criar conta",
       "type": "text/html",
       "url": "https://acheireviews.com.br/cadastro",

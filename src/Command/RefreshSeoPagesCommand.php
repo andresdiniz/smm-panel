@@ -10,6 +10,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
 
@@ -19,12 +20,14 @@ use Symfony\Component\HttpKernel\KernelInterface;
 )]
 class RefreshSeoPagesCommand extends Command
 {
-    private const SITE_URL = 'https://acheireviews.com.br';
-
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly Filesystem $filesystem,
         private readonly KernelInterface $kernel,
+        #[Autowire('%seo.site_name%')]
+        private readonly string $siteName,
+        #[Autowire('%seo.site_url%')]
+        private readonly string $siteUrl,
     ) {
         parent::__construct();
     }
@@ -39,7 +42,7 @@ class RefreshSeoPagesCommand extends Command
         $urls = [];
 
         foreach ($services as $service) {
-            $url = sprintf('%s/servico/%d', self::SITE_URL, $service->getId());
+            $url = sprintf('%s/servico/%d', $this->siteUrl, $service->getId());
             $price = $service->getPricePerThousandCents() / 100;
 
             $items[] = [
@@ -47,9 +50,9 @@ class RefreshSeoPagesCommand extends Command
                 'title' => $service->getName(),
                 'description' => $service->getDescription() ?: $service->getName(),
                 'url' => $url,
-                'brand' => 'Achei Reviews',
-                'seller_name' => 'Achei Reviews',
-                'image_url' => self::SITE_URL . '/assets/images/service-default.jpg',
+                'brand' => $this->siteName,
+                'seller_name' => $this->siteName,
+                'image_url' => $this->siteUrl . '/assets/images/service-default.jpg',
                 'availability' => 'in_stock',
                 'price' => [
                     'amount' => $price,
@@ -72,7 +75,7 @@ class RefreshSeoPagesCommand extends Command
         $this->filesystem->dumpFile(
             $publicDir . '/ai-catalog.json',
             json_encode([
-                'feed_id' => 'achei-reviews-services',
+                'feed_id' => strtolower($this->siteName) . '-services',
                 'updated_at' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
                 'items' => $items,
             ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)

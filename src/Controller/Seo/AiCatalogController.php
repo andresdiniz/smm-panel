@@ -20,6 +20,9 @@ class AiCatalogController extends AbstractController
     #[Route('/ai-catalog.json', name: 'seo_ai_catalog', methods: ['GET'])]
     public function index(): JsonResponse
     {
+        $siteName = (string) $this->getParameter('seo.site_name');
+        $siteUrl = (string) $this->getParameter('seo.site_url');
+
         $services = $this->entityManager
             ->getRepository(Service::class)
             ->findBy(['active' => true], ['id' => 'ASC']);
@@ -28,10 +31,10 @@ class AiCatalogController extends AbstractController
             'item_id' => 'service-' . $service->getId(),
             'title' => $service->getName(),
             'description' => $service->getDescription() ?: $service->getName(),
-            'url' => 'https://acheireviews.com.br/servico/' . $service->getId(),
-            'brand' => 'Achei Reviews',
-            'seller_name' => 'Achei Reviews',
-            'image_url' => 'https://acheireviews.com.br/assets/images/service-default.jpg',
+            'url' => $siteUrl . '/servico/' . $service->getId(),
+            'brand' => $siteName,
+            'seller_name' => $siteName,
+            'image_url' => $siteUrl . '/assets/images/service-default.jpg',
             'availability' => 'in_stock',
             'price' => [
                 'amount' => $service->getPricePerThousandCents() / 100,
@@ -44,7 +47,7 @@ class AiCatalogController extends AbstractController
         ], $services);
 
         $response = $this->json([
-            'feed_id' => 'achei-reviews-services',
+            'feed_id' => strtolower($siteName) . '-services',
             'updated_at' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
             'items' => $items,
         ]);

@@ -20,6 +20,9 @@ class ProductFeedController extends AbstractController
     #[Route('/feed/products.json', name: 'seo_product_feed', methods: ['GET'])]
     public function index(): JsonResponse
     {
+        $siteName = (string) $this->getParameter('seo.site_name');
+        $siteUrl = (string) $this->getParameter('seo.site_url');
+
         $services = $this->entityManager
             ->getRepository(Service::class)
             ->findBy(['active' => true], ['name' => 'ASC']);
@@ -28,11 +31,11 @@ class ProductFeedController extends AbstractController
             'id' => (string) $service->getId(),
             'title' => $service->getName(),
             'description' => $service->getDescription() ?? $service->getName(),
-            'url' => 'https://acheireviews.com.br/servico/' . $service->getId(),
+            'url' => $siteUrl . '/servico/' . $service->getId(),
             'price' => $service->getPricePerThousandCents() / 100,
             'currency' => 'BRL',
             'availability' => 'in_stock',
-            'brand' => 'Achei Reviews',
+            'brand' => $siteName,
             'category' => $service->getCategory() ?? 'Serviços para redes sociais',
         ], $services);
 
