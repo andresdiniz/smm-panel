@@ -24,6 +24,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  *   php bin/console app:sync-services
  *   php bin/console app:sync-services --provider=smmofficial
  *   php bin/console app:sync-services --dry-run
+ *   php bin/console app:sync-services --dry-run --deactivate-missing
  */
 #[AsCommand(
     name: 'app:sync-services',
@@ -44,7 +45,8 @@ class SyncServicesCommand extends Command
         $this
             ->addOption('provider', 'p', InputOption::VALUE_OPTIONAL, 'Slug do provider a sincronizar (omitir = todos)')
             ->addOption('dry-run',  null, InputOption::VALUE_NONE,     'Mostra o que seria alterado sem salvar no banco')
-            ->addOption('sync-price', null, InputOption::VALUE_NONE,   'Também atualiza pricePerThousandCents (desabilitado por padrão)');
+            ->addOption('sync-price', null, InputOption::VALUE_NONE,   'Também atualiza pricePerThousandCents (desabilitado por padrão)')
+            ->addOption('deactivate-missing', null, InputOption::VALUE_NONE, 'Desativa serviços que não existem mais na API do provider (com travas de segurança)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -52,6 +54,7 @@ class SyncServicesCommand extends Command
         $io        = new SymfonyStyle($input, $output);
         $dryRun    = (bool) $input->getOption('dry-run');
         $syncPrice = (bool) $input->getOption('sync-price');
+        $deactivateMissing = (bool) $input->getOption('deactivate-missing');
         $filterSlug = $input->getOption('provider') ? strtolower(trim((string) $input->getOption('provider'))) : null;
 
         $io->title('Sync de serviços com providers SMM');
@@ -82,9 +85,10 @@ class SyncServicesCommand extends Command
             $byProvider[$service->getProviderSlug()][] = $service;
         }
 
-        $totalUpdated  = 0;
-        $totalSkipped  = 0;
-        $totalErrors   = 0;
+        $totalUpdated     = 0;
+        $totalSkipped     = 0;
+        $totalErrors      = 0;
+        $totalDeactivated = 0;
 
         foreach ($byProvider as $slug => $providerServices) {
             $io->section(sprintf('Provider: %s (%d serviços)', $slug, count($providerServices)));
@@ -114,12 +118,50 @@ class SyncServicesCommand extends Command
 
             $io->writeln(sprintf('  → %d serviços retornados pela API do provider.', count($remoteIndex)));
 
+            // Travas de segurança para --deactivate-missing
+            $canDeactivate = false;
+            if ($deactivateMissing) {
+                $missing = array_filter(
+                    $providerServices,
+                    static fn (Service $s) => !isset($remoteIndex[(string) $s->getExternalServiceId()])
+                );
+                $limit = max(3, (int) floor(count($providerServices) / 2));
+
+                if ($remoteIndex === []) {
+                    $io->warning(sprintf('[%s] API retornou lista vazia: nenhuma desativação será feita.', $slug));
+                } elseif (count($missing) > $limit) {
+                    $io->warning(sprintf(
+                        '[%s] %d de %d serviços ausentes (limite %d): parece falha do provider, nada será desativado.',
+                        $slug,
+                        count($missing),
+                        count($providerServices),
+                        $limit
+                    ));
+                } else {
+                    $canDeactivate = true;
+                }
+            }
+
             $rows = [];
 
             foreach ($providerServices as $service) {
                 $extId = (string) $service->getExternalServiceId();
 
                 if (!isset($remoteIndex[$extId])) {
+                    if ($canDeactivate) {
+                        $io->writeln(sprintf(
+                            '  <error>[OFF]</error> Serviço #%d (ext %s) ausente na API: %s.',
+                            $service->getId(),
+                            $extId,
+                            $dryRun ? 'seria desativado' : 'desativado'
+                        ));
+                        if (!$dryRun) {
+                            $service->setActive(false);
+                        }
+                        ++$totalDeactivated;
+                        continue;
+                    }
+
                     $io->writeln(sprintf(
                         '  <comment>[SKIP]</comment> Serviço #%d (ext %s) não encontrado na API.',
                         $service->getId(),
@@ -193,11 +235,19 @@ class SyncServicesCommand extends Command
             }
         }
 
-        if (!$dryRun && $totalUpdated > 0) {
+        if (!$dryRun && ($totalUpdated + $totalDeactivated) > 0) {
             $this->em->flush();
-            $io->success(sprintf('%d serviço(s) atualizado(s) no banco.', $totalUpdated));
+            $io->success(sprintf(
+                '%d serviço(s) atualizado(s), %d desativado(s).',
+                $totalUpdated,
+                $totalDeactivated
+            ));
         } elseif ($dryRun) {
-            $io->note(sprintf('DRY-RUN: %d serviço(s) seriam atualizados.', $totalUpdated));
+            $io->note(sprintf(
+                'DRY-RUN: %d serviço(s) seriam atualizados, %d seriam desativados.',
+                $totalUpdated,
+                $totalDeactivated
+            ));
         } else {
             $io->success('Todos os serviços já estavam sincronizados.');
         }
