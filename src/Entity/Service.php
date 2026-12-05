@@ -46,6 +46,10 @@ class Service
     #[ORM\Column(type: 'decimal', precision: 8, scale: 3, nullable: true)]
     private ?string $profitPercent = null;
 
+    /** null = desconhecido; true/false = informado pelo provider ou manualmente. */
+    #[ORM\Column(nullable: true)]
+    private ?bool $refillSupported = null;
+
     public function __toString(): string
     {
         return $this->name ?? '';
@@ -68,6 +72,37 @@ class Service
     public function setActive(bool $active): static { $this->active = $active; return $this; }
     public function getExternalServiceId(): ?string { return $this->externalServiceId; }
     public function setExternalServiceId(?string $id): static { $this->externalServiceId = $id; return $this; }
+
+    public function isRefillSupported(): ?bool { return $this->refillSupported; }
+    public function setRefillSupported(?bool $refillSupported): static { $this->refillSupported = $refillSupported; return $this; }
+
+    /**
+     * Converte o valor `refill` da API de um provider em bool; valores nao reconhecidos viram null.
+     */
+    public static function parseRefillFlag(mixed $value): ?bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return match ((int) $value) {
+                1 => true,
+                0 => false,
+                default => null,
+            };
+        }
+
+        if (is_string($value)) {
+            return match (strtolower(trim($value))) {
+                '1', 'true', 'yes', 'sim' => true,
+                '0', 'false', 'no', 'nao', 'não' => false,
+                default => null,
+            };
+        }
+
+        return null;
+    }
 
     public function getProviderSlug(): ?string
     {

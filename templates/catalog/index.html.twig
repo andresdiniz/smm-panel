@@ -37,6 +37,9 @@
                 {% if service.description %}
                     <p>{{ service.description }}</p>
                 {% endif %}
+                {% if service.refillSupported is same as(true) %}
+                    <p class="service-refill">Refil disponível</p>
+                {% endif %}
                 <dl class="service-limits">
                     <div><dt>Mínimo</dt><dd>{{ service.minQty|number_format(0, ',', '.') }}</dd></div>
                     <div><dt>Máximo</dt><dd>{{ service.maxQty|number_format(0, ',', '.') }}</dd></div>

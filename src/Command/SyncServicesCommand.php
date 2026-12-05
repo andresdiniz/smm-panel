@@ -18,6 +18,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * Sincroniza minQty, maxQty e pricePerThousandCents dos serviços
  * com os valores reais retornados pela API de cada provider.
+ * Se a API trouxer a chave `refill`, também atualiza refillSupported.
  *
  * Uso:
  *   php bin/console app:sync-services
@@ -26,7 +27,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  */
 #[AsCommand(
     name: 'app:sync-services',
-    description: 'Sincroniza minQty/maxQty/rate dos serviços com a API dos providers.',
+    description: 'Sincroniza minQty/maxQty/rate/refill dos serviços com a API dos providers.',
 )]
 class SyncServicesCommand extends Command
 {
@@ -156,6 +157,17 @@ class SyncServicesCommand extends Command
                         if (!$dryRun) {
                             $service->setPricePerThousandCents($newPriceCents);
                         }
+                    }
+                }
+
+                // Refill: só atualiza se a API trouxer a chave e o valor for reconhecível
+                $remoteRefill = array_key_exists('refill', $remote)
+                    ? Service::parseRefillFlag($remote['refill'])
+                    : null;
+                if ($remoteRefill !== null && $remoteRefill !== $service->isRefillSupported()) {
+                    $changed = true;
+                    if (!$dryRun) {
+                        $service->setRefillSupported($remoteRefill);
                     }
                 }
 

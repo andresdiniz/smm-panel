@@ -18,6 +18,7 @@ use Symfony\Component\Messenger\Stamp\DelayStamp;
  * Processa o SyncServicesMessage disparado pelo Scheduler.
  * Atualiza minQty e maxQty de todos os serviços ativos
  * com os valores reais retornados pela API de cada provider.
+ * Se a API trouxer a chave `refill`, também atualiza refillSupported.
  */
 #[AsMessageHandler]
 final class SyncServicesHandler
@@ -185,6 +186,7 @@ final class SyncServicesHandler
                 $remote = $remoteIndex[$extId];
                 $newMin = max(1, (int) $remote['min']);
                 $newMax = max(1, (int) $remote['max']);
+                $changed = false;
 
                 if ($service->getMinQty() !== $newMin || $service->getMaxQty() !== $newMax) {
                     $this->logger->info('[SyncServices] Atualizando serviço', [
@@ -199,6 +201,25 @@ final class SyncServicesHandler
 
                     $service->setMinQty($newMin);
                     $service->setMaxQty($newMax);
+                    $changed = true;
+                }
+
+                $remoteRefill = array_key_exists('refill', $remote)
+                    ? Service::parseRefillFlag($remote['refill'])
+                    : null;
+                if ($remoteRefill !== null && $remoteRefill !== $service->isRefillSupported()) {
+                    $this->logger->info('[SyncServices] Atualizando refill do serviço', [
+                        'service_id'  => $service->getId(),
+                        'external_id' => $extId,
+                        'provider'    => $slug,
+                        'new_refill'  => $remoteRefill,
+                    ]);
+
+                    $service->setRefillSupported($remoteRefill);
+                    $changed = true;
+                }
+
+                if ($changed) {
                     ++$totalUpdated;
                 }
             }
