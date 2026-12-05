@@ -3,12 +3,24 @@
 {% block title %}Serviços e preços | PulseSMM{% endblock %}
 {% block description %}Consulte os serviços disponíveis, preços por mil unidades e limites de quantidade antes de criar sua conta.{% endblock %}
 
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset('css/platform.css') }}">
+{% endblock %}
+
 {% block body %}
 <main class="public-page catalog-page">
     <section class="page-heading">
         <p class="eyebrow">Catálogo público</p>
         <h1>Serviços e preços</h1>
         <p>Consulte as opções disponíveis antes de criar seu pedido. Para contratar, entre ou crie uma conta.</p>
+        {% if platforms is defined and platforms|length > 1 %}
+            <nav class="platform-links" aria-label="Serviços por plataforma">
+                <span>Por plataforma:</span>
+                {% for platformSlug, platformLabel in platforms %}
+                    <a href="{{ path('app_catalog_platform', {slug: platformSlug}) }}">{{ platformLabel }}</a>
+                {% endfor %}
+            </nav>
+        {% endif %}
         <label class="catalog-search">
             <span class="visually-hidden">Pesquisar serviços</span>
             <input type="search" id="catalogSearch" placeholder="Pesquisar serviços..." autocomplete="off">

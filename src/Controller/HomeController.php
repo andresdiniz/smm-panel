@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Repository\ServiceRepository;
+use App\Service\PlatformCatalog;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -19,12 +20,15 @@ class HomeController extends AbstractController
     }
 
     #[Route('/servicos', name: 'app_catalog', methods: ['GET'])]
-    public function catalog(ServiceRepository $services): Response
+    public function catalog(ServiceRepository $services, PlatformCatalog $platforms): Response
     {
+        $list = $services->findActiveForPublicCatalog();
+
         return $this->render('catalog/index.html.twig', [
             'title' => 'Serviços de SMM para redes sociais | PulseSMM',
             'description' => 'Explore serviços para redes sociais, compare opções e acompanhe seus pedidos em uma plataforma de SMM.',
-            'services' => $services->findActiveForPublicCatalog(),
+            'services' => $list,
+            'platforms' => $platforms->available($list),
         ]);
     }
 
@@ -40,7 +44,7 @@ class HomeController extends AbstractController
     #[Route('/politica-de-privacidade', name: 'privacy')]
     public function privacy(): Response
     {
-        return $this->render('home/privacy.html.twig');
+        return $this->render('pages/privacy.html.twig');
     }
 
     #[Route('/politica-de-cookies', name: 'cookies')]

@@ -1,0 +1,29 @@
+/* Links de plataforma no catalogo */
+.platform-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+}
+.platform-links span {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted, #6e6c66);
+}
+.platform-links a {
+  border: 1px solid var(--border, #e4e2dc);
+  background: var(--surface, #fff);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text, #1c1a17);
+  text-decoration: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+.platform-links a:hover,
+.platform-links a[aria-current="page"] {
+  background: var(--primary-hi, #d8f0f1);
+  color: var(--primary-h, #016870);
+}

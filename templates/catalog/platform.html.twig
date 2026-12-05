@@ -1,0 +1,77 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Serviços para {{ platform }} | {{ site_name }}{% endblock %}
+{% block description %}{{ description }}{% endblock %}
+
+{% block stylesheets %}
+    <link rel="stylesheet" href="{{ asset('css/platform.css') }}">
+{% endblock %}
+
+{% block body %}
+<main class="public-page catalog-page">
+    <section class="page-heading">
+        <p class="eyebrow">Catálogo por plataforma</p>
+        <h1>Serviços para {{ platform }}</h1>
+        <p>Consulte preço por 1.000 unidades e limites de quantidade antes de criar sua conta. Para contratar, entre ou crie uma conta.</p>
+
+        <nav class="platform-links" aria-label="Serviços por plataforma">
+            <span>Plataformas:</span>
+            <a href="{{ path('app_catalog') }}">Todas</a>
+            {% for otherSlug, otherLabel in platforms %}
+                <a href="{{ path('app_catalog_platform', {slug: otherSlug}) }}"{% if otherSlug == slug %} aria-current="page"{% endif %}>{{ otherLabel }}</a>
+            {% endfor %}
+        </nav>
+    </section>
+
+    <section class="public-service-grid" aria-live="polite">
+        {% for service in services %}
+            <article class="public-service-card">
+                {% if service.category %}
+                    <p class="service-category">{{ service.category }}</p>
+                {% endif %}
+                <h2><a href="{{ path('seo_service', {id: service.id}) }}">{{ service.name }}</a></h2>
+                {% if service.description %}
+                    <p>{{ service.description }}</p>
+                {% endif %}
+                <dl class="service-limits">
+                    <div><dt>Mínimo</dt><dd>{{ service.minQty|number_format(0, ',', '.') }}</dd></div>
+                    <div><dt>Máximo</dt><dd>{{ service.maxQty|number_format(0, ',', '.') }}</dd></div>
+                </dl>
+                <p class="service-price">
+                    R$ {{ (service.pricePerThousandCents / 100)|number_format(2, ',', '.') }}
+                    <span>por 1.000 unidades</span>
+                </p>
+                <a class="btn btn-primary" href="{{ path('app_register') }}">Criar conta para pedir</a>
+            </article>
+        {% endfor %}
+    </section>
+
+    <p class="home-more"><a href="{{ path('app_catalog') }}">← Ver todos os serviços</a></p>
+</main>
+
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+                { "@type": "ListItem", "position": 1, "name": "Início", "item": "{{ site_url }}/" },
+                { "@type": "ListItem", "position": 2, "name": "Serviços", "item": "{{ site_url }}/servicos" },
+                { "@type": "ListItem", "position": 3, "name": {{ platform|json_encode|raw }}, "item": "{{ site_url }}/servicos/{{ slug }}" }
+            ]
+        },
+        {
+            "@type": "ItemList",
+            "name": {{ ('Serviços para ' ~ platform)|json_encode|raw }},
+            "itemListElement": [
+                {% for service in services %}
+                { "@type": "ListItem", "position": {{ loop.index }}, "name": {{ service.name|json_encode|raw }}, "url": "{{ site_url }}/servico/{{ service.id }}" }{% if not loop.last %},{% endif %}
+
+                {% endfor %}
+            ]
+        }
+    ]
+}
+</script>
+{% endblock %}
