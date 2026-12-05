@@ -1,0 +1,18 @@
+/* Home: mockup de pedido e pagamentos */
+.home-demo{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}
+.home-demo__list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+.home-demo__list li{display:flex;gap:12px;align-items:flex-start}
+.home-demo__n{flex:0 0 26px;height:26px;border-radius:50%;background:var(--primary-hi,#d8f0f1);color:var(--primary-h,#016870);font-weight:800;font-size:.8rem;display:flex;align-items:center;justify-content:center}
+.home-demo__list strong{display:block;margin-bottom:2px}
+.home-demo__list span.txt{color:var(--muted,#6e6c66);font-size:.92rem;line-height:1.5}
+.demo-card{background:var(--surface,#fff);border:1px solid var(--border,#e4e2dc);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.demo-card__head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.demo-card__title{font-weight:800}
+.demo-badge{background:var(--primary-hi,#d8f0f1);color:var(--primary-h,#016870);border-radius:999px;padding:3px 10px;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.demo-card__row{display:flex;justify-content:space-between;gap:12px;font-size:.9rem;color:var(--muted,#6e6c66)}
+.demo-card__row strong{color:var(--text,#1c1a17);font-variant-numeric:tabular-nums}
+.demo-card__link{background:var(--surface-off,#f2f0ec);border:1px solid var(--border,#e4e2dc);border-radius:10px;padding:10px 12px;font-size:.85rem;word-break:break-all}
+.demo-progress{height:8px;background:var(--surface-off,#f2f0ec);border-radius:999px;overflow:hidden}
+.demo-progress__bar{height:100%;width:62%;background:#01696f;border-radius:999px}
+.demo-card__note{font-size:.75rem;color:var(--muted,#6e6c66);margin:0}
+@media(max-width:768px){.home-demo{grid-template-columns:1fr}}

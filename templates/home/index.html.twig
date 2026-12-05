@@ -5,6 +5,7 @@
 
 {% block stylesheets %}
     <link rel="stylesheet" href="{{ asset('css/home.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/home-extra.css') }}">
 {% endblock %}
 
 {% block body %}
@@ -93,6 +94,49 @@
             <li><span class="home-timeline__n">4</span><div><h3>Acompanhe o status</h3><p>Veja o andamento no painel do cliente.</p></div></li>
         </ol>
         <p class="home-more"><a href="{{ path('app_how_it_works') }}">Ver detalhes de como funciona →</a></p>
+    </section>
+
+    <section class="home-section home-section--alt" aria-labelledby="demo-title" data-reveal>
+        <h2 id="demo-title">Veja como fica um pedido</h2>
+        <div class="home-demo">
+            <ol class="home-demo__list">
+                <li><span class="home-demo__n">1</span><div><strong>Preço antes de pagar</strong><span class="txt">O valor por 1.000 e o total aparecem antes de você confirmar o pedido.</span></div></li>
+                <li><span class="home-demo__n">2</span><div><strong>Só o link público</strong><span class="txt">Você informa o endereço do perfil ou da publicação, nunca a senha.</span></div></li>
+                <li><span class="home-demo__n">3</span><div><strong>Status no painel</strong><span class="txt">Acompanhe o andamento de cada pedido na área do cliente.</span></div></li>
+                <li><span class="home-demo__n">4</span><div><strong>Parte não entregue</strong><span class="txt">Em pedidos parcialmente entregues, o valor da parte não entregue pode voltar à carteira, conforme os <a href="{{ path('app_terms') }}">Termos</a>.</span></div></li>
+            </ol>
+            <div class="demo-card" role="img" aria-label="Exemplo ilustrativo de pedido em andamento">
+                <div class="demo-card__head">
+                    <span class="demo-card__title">Pedido #0000</span>
+                    <span class="demo-badge">Em andamento</span>
+                </div>
+                <div class="demo-card__link">https://instagram.com/seuperfil</div>
+                <div class="demo-card__row"><span>Quantidade</span><strong>1.000</strong></div>
+                <div class="demo-card__row"><span>Preço por 1.000</span><strong>R$ 0,00</strong></div>
+                <div class="demo-card__row"><span>Progresso</span><strong>62%</strong></div>
+                <div class="demo-progress"><div class="demo-progress__bar"></div></div>
+                <p class="demo-card__note">Exemplo ilustrativo. Os valores reais ficam no catálogo.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="home-section" aria-labelledby="pay-title" data-reveal>
+        <h2 id="pay-title">Pague por Pix ou cartão</h2>
+        <div class="home-grid">
+            <article class="home-card">
+                <h3>Pix</h3>
+                <p>Gere o QR Code no painel. O saldo entra na carteira depois da confirmação do pagamento.</p>
+            </article>
+            <article class="home-card">
+                <h3>Cartão</h3>
+                <p>Pague com cartão quando o método estiver disponível no painel.</p>
+            </article>
+            <article class="home-card">
+                <h3>Carteira</h3>
+                <p>Use o saldo para pagar pedidos e consulte cada movimentação no histórico.</p>
+            </article>
+        </div>
+        <p class="home-more">Não guardamos CPF, telefone nem dados de cartão em nosso banco de dados. Veja a <a href="{{ path('app_privacy') }}">Política de Privacidade</a>.</p>
     </section>
 
     <section class="home-section home-security" aria-labelledby="security-title" data-reveal>
