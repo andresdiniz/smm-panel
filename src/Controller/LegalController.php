@@ -11,12 +11,12 @@ class LegalController extends AbstractController
     #[Route('/termos', name: 'app_terms')]
     public function terms(): Response
     {
-        return $this->render('legal/terms.html.twig');
+        return $this->render('pages/terms.html.twig');
     }
 
     #[Route('/privacidade', name: 'app_privacy')]
     public function privacy(): Response
     {
-        return $this->render('legal/privacy.html.twig');
+        return $this->render('pages/privacy.html.twig');
     }
 }
