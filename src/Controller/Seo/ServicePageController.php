@@ -35,12 +35,15 @@ class ServicePageController extends AbstractController
     #[Route('/sitemap-services.xml', name: 'seo_service_sitemap', methods: ['GET'])]
     public function sitemap(): Response
     {
+        $siteUrl = (string) $this->getParameter('seo.site_url');
+
         $services = $this->entityManager
             ->getRepository(Service::class)
             ->findBy(['active' => true], ['id' => 'ASC']);
 
         $urls = array_map(fn(Service $service): string => sprintf(
-            'https://acheireviews.com.br/servico/%d',
+            '%s/servico/%d',
+            $siteUrl,
             $service->getId()
         ), $services);
 
