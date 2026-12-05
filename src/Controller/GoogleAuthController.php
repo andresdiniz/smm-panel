@@ -137,8 +137,15 @@ class GoogleAuthController extends AbstractController
 
     private function redirectUri(): string
     {
-        return $this->redirectUriOverride
+        $uri = $this->redirectUriOverride
             ?: $this->generateUrl('app_google_check', [], UrlGeneratorInterface::ABSOLUTE_URL);
+
+        $host = (string) parse_url($uri, PHP_URL_HOST);
+        if (!in_array($host, ['localhost', '127.0.0.1'], true)) {
+            $uri = (string) preg_replace('#^http://#i', 'https://', $uri);
+        }
+
+        return $uri;
     }
 
     private function fail(string $message): RedirectResponse
