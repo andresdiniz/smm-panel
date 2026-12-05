@@ -50,15 +50,31 @@ class AdminUserController extends AbstractController
     public function new(Request $request): Response
     {
         if ($request->isMethod('POST')) {
-            $user = new User();
-            $user->setName($request->request->get('name', ''));
-            $user->setEmail($request->request->get('email', ''));
-            $user->setRoles($request->request->all('roles') ?: ['ROLE_USER']);
+            $name          = trim((string) $request->request->get('name', ''));
+            $email         = strtolower(trim((string) $request->request->get('email', '')));
+            $plainPassword = (string) $request->request->get('password', '');
 
-            $plainPassword = $request->request->get('password', '');
-            if ($plainPassword !== '') {
-                $user->setPassword($this->hasher->hashPassword($user, $plainPassword));
+            $error = null;
+            if ($name === '') {
+                $error = 'Informe o nome do usuário.';
+            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $error = 'Informe um e-mail válido.';
+            } elseif (mb_strlen($plainPassword) < 8) {
+                $error = 'A senha é obrigatória e deve ter pelo menos 8 caracteres.';
+            } elseif ($this->em->getRepository(User::class)->findOneBy(['email' => $email]) !== null) {
+                $error = 'Já existe um usuário com este e-mail.';
             }
+
+            if ($error !== null) {
+                $this->addFlash('error', $error);
+                return $this->render('admin/user/new.html.twig');
+            }
+
+            $user = new User();
+            $user->setName($name);
+            $user->setEmail($email);
+            $user->setRoles($request->request->all('roles') ?: ['ROLE_USER']);
+            $user->setPassword($this->hasher->hashPassword($user, $plainPassword));
 
             $this->em->persist($user);
             $this->em->flush();
@@ -93,6 +109,11 @@ class AdminUserController extends AbstractController
     #[Route('/{id}/toggle', name: 'toggle', methods: ['POST'])]
     public function toggle(User $user, Request $request): Response
     {
+        if ($user->getId() === $this->getUser()?->getId()) {
+            $this->addFlash('error', 'Você não pode desativar a própria conta.');
+            return $this->redirectToRoute('admin_user_show', ['id' => $user->getId()]);
+        }
+
         if ($this->isCsrfTokenValid('toggle_user_'.$user->getId(), $request->request->get('_token'))) {
             $user->setActive(!$user->isActive());
             $this->em->flush();
@@ -104,6 +125,11 @@ class AdminUserController extends AbstractController
     #[Route('/{id}/delete', name: 'delete', methods: ['POST'])]
     public function delete(User $user, Request $request): Response
     {
+        if ($user->getId() === $this->getUser()?->getId()) {
+            $this->addFlash('error', 'Você não pode excluir a própria conta.');
+            return $this->redirectToRoute('admin_user_show', ['id' => $user->getId()]);
+        }
+
         if ($this->isCsrfTokenValid('delete_user_'.$user->getId(), $request->request->get('_token'))) {
             $this->em->remove($user);
             $this->em->flush();
