@@ -6,6 +6,7 @@ namespace App\Controller\Api;
 
 use App\Entity\ApiToken;
 use App\Entity\Order;
+use App\Entity\User;
 use App\Message\Order\SyncOrderStatusMessage;
 use App\Repository\ApiTokenRepository;
 use App\Repository\ServiceRepository;
@@ -205,7 +206,7 @@ class ApiOrderController extends AbstractController
         ]);
     }
 
-    private function authenticate(Request $request): object|JsonResponse
+    private function authenticate(Request $request): User|JsonResponse
     {
         $header = $request->headers->get('Authorization', '');
         $plainToken = str_starts_with($header, 'Bearer ') ? substr($header, 7) : '';
