@@ -4,6 +4,7 @@ parameters:
     affiliate.default_rate: '%env(float:AFFILIATE_DEFAULT_RATE)%'
     asaas.environment_default: 'production'
     seo.empty: ''
+    seo.site_name: 'PulseSMM'
     seo.site_url: 'https://acheireviews.com.br'
     seo.gtm_default: 'GTM-KJFFVP98'
     seo.gtm_id: '%env(default:seo.gtm_default:GOOGLE_TAG_MANAGER_ID)%'

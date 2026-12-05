@@ -1,6 +1,7 @@
 twig:
     file_name_pattern: '*.twig'
     globals:
+        site_name: '%seo.site_name%'
         site_url: '%seo.site_url%'
         google_tag_manager_id: '%seo.gtm_id%'
         clarity_project_id: '%seo.clarity_id%'

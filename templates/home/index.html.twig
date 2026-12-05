@@ -1,6 +1,6 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}PulseSMM | Serviços para redes sociais com catálogo e preços públicos{% endblock %}
+{% block title %}{{ site_name }} | Serviços para redes sociais com catálogo e preços públicos{% endblock %}
 {% block description %}Consulte o catálogo público de serviços para redes sociais, compare preços por 1.000 unidades e acompanhe seus pedidos e sua carteira em um painel simples.{% endblock %}
 
 {% block stylesheets %}
@@ -35,9 +35,9 @@
     </section>
 
     <section class="home-section home-intro" aria-labelledby="intro-title" data-reveal>
-        <h2 id="intro-title">O que é o PulseSMM</h2>
+        <h2 id="intro-title">O que é o {{ site_name }}</h2>
         <div class="home-intro__text">
-            <p>O PulseSMM é um painel para quem quer contratar serviços para redes sociais com informação clara desde o início. Todo serviço do catálogo mostra o preço por 1.000 unidades, a quantidade mínima e a quantidade máxima, para você comparar antes de decidir.</p>
+            <p>O {{ site_name }} é um painel para quem quer contratar serviços para redes sociais com informação clara desde o início. Todo serviço do catálogo mostra o preço por 1.000 unidades, a quantidade mínima e a quantidade máxima, para você comparar antes de decidir.</p>
             <p>Você pode consultar o catálogo sem criar conta. Para enviar um pedido, basta cadastrar-se, adicionar saldo na carteira e informar o link público do perfil ou da publicação. O andamento de cada pedido fica disponível na área do cliente.</p>
             <p>Em nenhum momento pedimos a senha das suas redes sociais.</p>
         </div>
@@ -62,7 +62,7 @@
     </section>
 
     <section class="home-section home-section--alt" aria-labelledby="benefits-title" data-reveal>
-        <h2 id="benefits-title">Por que usar o PulseSMM</h2>
+        <h2 id="benefits-title">Por que usar o {{ site_name }}</h2>
         <div class="home-grid">
             <article class="home-card">
                 <h3>Catálogo transparente</h3>
@@ -121,7 +121,7 @@
         <div class="home-faq">
             <details>
                 <summary>Preciso informar minha senha?</summary>
-                <p>Não. O PulseSMM não solicita senha de redes sociais. Você informa apenas o link público do perfil ou da publicação.</p>
+                <p>Não. O {{ site_name }} não solicita senha de redes sociais. Você informa apenas o link público do perfil ou da publicação.</p>
             </details>
             <details>
                 <summary>Posso ver os preços sem criar conta?</summary>
@@ -162,37 +162,36 @@
     "@graph": [
         {
             "@type": "Organization",
-            "@id": "https://acheireviews.com.br/#organization",
-            "name": "Achei Reviews",
-            "alternateName": "PulseSMM",
-            "url": "https://acheireviews.com.br/",
-            "logo": "https://acheireviews.com.br/favicon.svg"
+            "@id": "{{ site_url }}/#organization",
+            "name": {{ site_name|json_encode|raw }},
+            "url": "{{ site_url }}/",
+            "logo": "{{ site_url }}/favicon.svg"
         },
         {
             "@type": "WebSite",
-            "@id": "https://acheireviews.com.br/#website",
-            "url": "https://acheireviews.com.br/",
-            "name": "Achei Reviews",
+            "@id": "{{ site_url }}/#website",
+            "url": "{{ site_url }}/",
+            "name": {{ site_name|json_encode|raw }},
             "inLanguage": "pt-BR",
-            "publisher": { "@id": "https://acheireviews.com.br/#organization" }
+            "publisher": { "@id": "{{ site_url }}/#organization" }
         },
         {
             "@type": "WebPage",
-            "@id": "https://acheireviews.com.br/#webpage",
-            "url": "https://acheireviews.com.br/",
+            "@id": "{{ site_url }}/#webpage",
+            "url": "{{ site_url }}/",
             "name": "Serviços para redes sociais com catálogo e preços públicos",
-            "isPartOf": { "@id": "https://acheireviews.com.br/#website" },
-            "about": { "@id": "https://acheireviews.com.br/#organization" },
+            "isPartOf": { "@id": "{{ site_url }}/#website" },
+            "about": { "@id": "{{ site_url }}/#organization" },
             "inLanguage": "pt-BR"
         },
         {
             "@type": "FAQPage",
-            "@id": "https://acheireviews.com.br/#faq",
+            "@id": "{{ site_url }}/#faq",
             "mainEntity": [
                 {
                     "@type": "Question",
                     "name": "Preciso informar minha senha?",
-                    "acceptedAnswer": { "@type": "Answer", "text": "Não. O PulseSMM não solicita senha de redes sociais. Você informa apenas o link público do perfil ou da publicação." }
+                    "acceptedAnswer": { "@type": "Answer", "text": "Não. O {{ site_name }} não solicita senha de redes sociais. Você informa apenas o link público do perfil ou da publicação." }
                 },
                 {
                     "@type": "Question",

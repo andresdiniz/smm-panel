@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}{{ title|default('PulseSMM') }}{% endblock %}</title>
+    <title>{% block title %}{{ title|default(site_name) }}{% endblock %}</title>
     <meta name="description" content="{% block description %}{{ description|default('Plataforma profissional de SMM Panel com automação, integração e foco em performance.') }}{% endblock %}">
     {% set currentRoute = app.request.attributes.get('_route')|default('') %}
     {% set noIndexRoutes = ['app_login', 'app_logout', 'app_register', 'app_forgot_password', 'app_reset_password'] %}
@@ -16,7 +16,7 @@
         <link rel="canonical" href="{{ site_url }}{{ canonicalPath }}">
     {% endif %}
     <link rel="ard" href="/.well-known/ard.json">
-    <meta property="og:site_name" content="PulseSMM">
+    <meta property="og:site_name" content="{{ site_name }}">
     <meta property="og:type" content="website">
     <meta property="og:title" content="{{ block('title')|striptags|trim }}">
     <meta property="og:description" content="{{ block('description')|striptags|trim }}">
@@ -35,9 +35,9 @@
 </head>
 <body{% if app.user %} class="customer-panel"{% endif %}>
     <header class="site-header">
-        <a class="site-brand" href="{{ path('home') }}" aria-label="PulseSMM — início">
-            <span class="site-brand__mark" aria-hidden="true">P</span>
-            <span>Pulse<span class="site-brand__accent">SMM</span></span>
+        <a class="site-brand" href="{{ path('home') }}" aria-label="{{ site_name }} — início">
+            <span class="site-brand__mark" aria-hidden="true">{{ site_name|first|upper }}</span>
+            <span>{{ site_name|slice(0, 5) }}<span class="site-brand__accent">{{ site_name|slice(5) }}</span></span>
         </a>
         <nav class="site-nav" aria-label="Navegação principal">
             <a href="{{ path('home') }}" {% if app.request.attributes.get('_route') == 'home' %}aria-current="page"{% endif %}>Início</a>
@@ -68,7 +68,7 @@
         </main>
     {% endblock %}
     <footer class="site-footer">
-        <span>&copy; {{ "now"|date("Y") }} PulseSMM</span>
+        <span>&copy; {{ "now"|date("Y") }} {{ site_name }}</span>
         <nav aria-label="Links institucionais">
             <a href="{{ path('app_terms') }}">Termos</a>
             <a href="{{ path('app_privacy') }}">Privacidade</a>
@@ -93,10 +93,5 @@
     </script>
     {% include 'partials/browser_push.html.twig' %}
     {% include 'partials/analytics_consent.html.twig' %}
-    {% if currentRoute == 'home' %}
-        <script type="application/ld+json">
-            {"@context":"https://schema.org","@type":"WebSite","name":"PulseSMM","url":"{{ site_url }}/","inLanguage":"pt-BR"}
-        </script>
-    {% endif %}
 </body>
 </html>
