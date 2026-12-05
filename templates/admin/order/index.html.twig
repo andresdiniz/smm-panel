@@ -52,9 +52,11 @@
 
   .ext-id { font-family: monospace; font-size: .7rem; opacity: .55; }
   .row-acts { display:flex; gap:4px; }
+  .row-acts form { margin:0; display:inline-flex; }
   .row-acts .btn {
     padding: 3px 8px; font-size: .6875rem; border-radius: 4px;
     cursor: pointer; text-decoration: none; display: inline-flex; align-items: center;
+    font-family: inherit;
   }
   .btn-info    { background: rgba(30,114,160,.15); color:#3a8fc4; border:1px solid rgba(30,114,160,.3); }
   .btn-warning { background: rgba(201,138,0,.12);  color:#b07a00; border:1px solid rgba(201,138,0,.3); }
@@ -208,11 +210,12 @@
                  href="{{ path('admin_order_edit', {id: order.id}) }}">
                 Editar
               </a>
-              <a class="btn btn-danger"
-                 href="{{ path('admin_order_delete', {id: order.id}) }}"
-                 onclick="return confirm('Excluir pedido #{{ order.id }}?')">
-                Del
-              </a>
+              <form method="post"
+                    action="{{ path('admin_order_delete', {id: order.id}) }}"
+                    onsubmit="return confirm('Excluir pedido #{{ order.id }}?')">
+                <input type="hidden" name="_token" value="{{ csrf_token('delete_order_' ~ order.id) }}">
+                <button type="submit" class="btn btn-danger">Del</button>
+              </form>
             </div>
           </td>
         </tr>
