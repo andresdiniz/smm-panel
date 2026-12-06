@@ -49,6 +49,29 @@ class GenerateSitemapRobotsCommand extends Command
         '/_wdt',
     ];
 
+    /**
+     * Bots de IA generativa liberados (treinamento, busca e acesso sob demanda).
+     * Todos recebem as mesmas regras do grupo '*': liberados, exceto rotas privadas.
+     */
+    private const AI_BOTS = [
+        'GPTBot',
+        'OAI-SearchBot',
+        'ChatGPT-User',
+        'ClaudeBot',
+        'Claude-SearchBot',
+        'Claude-User',
+        'PerplexityBot',
+        'Perplexity-User',
+        'Google-Extended',
+        'Applebot-Extended',
+        'CCBot',
+        'Amazonbot',
+        'Meta-ExternalAgent',
+        'DuckAssistBot',
+        'cohere-ai',
+        'MistralAI-User',
+    ];
+
     public function __construct(
         private readonly BlogPostRepository $posts,
         private readonly Filesystem $filesystem,
@@ -122,20 +145,20 @@ class GenerateSitemapRobotsCommand extends Command
             return "User-agent: *\nDisallow: /\n";
         }
 
-        $private = implode("\n", array_map(static fn (string $p): string => 'Disallow: ' . $p, self::PRIVATE_PATHS));
+        $agents = implode("\n", array_map(
+            static fn (string $agent): string => 'User-agent: ' . $agent,
+            ['*', ...self::AI_BOTS]
+        ));
+
+        $private = implode("\n", array_map(
+            static fn (string $path): string => 'Disallow: ' . $path,
+            self::PRIVATE_PATHS
+        ));
 
         return implode("\n", [
-            'User-agent: *',
+            $agents,
             $private,
             'Allow: /',
-            '',
-            'User-agent: OAI-SearchBot',
-            'User-agent: ChatGPT-User',
-            $private,
-            'Allow: /',
-            '',
-            'User-agent: GPTBot',
-            'Disallow: /',
             '',
             'Sitemap: ' . $siteUrl . '/sitemap.xml',
             'Sitemap: ' . $siteUrl . '/sitemap-services.xml',
