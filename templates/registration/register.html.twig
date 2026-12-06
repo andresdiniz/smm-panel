@@ -1,1 +1,114 @@
-RESTORE_REGISTER_FULL
+{% extends 'base.html.twig' %}
+
+{% block title %}Criar conta — {{ site_name }}{% endblock %}
+{% block description %}Crie sua conta {{ site_name }} gratuitamente e comece a fazer pedidos com pagamento por Pix ou cartão.{% endblock %}
+
+{% block stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('css/register.css') }}">
+{% endblock %}
+
+{% block body %}
+<section class="auth-page">
+    <div class="container auth-page__grid">
+        <div class="auth-copy" data-reveal>
+            <span class="pill">Cadastro gratuito</span>
+            <h1>Crie sua conta e faça seu primeiro pedido</h1>
+            <p>
+                Cadastre-se em menos de um minuto, recarregue a carteira e acompanhe cada pedido em tempo real.
+            </p>
+
+            <div class="auth-highlights">
+                <div class="glass-card">
+                    <span>Recarga rápida</span>
+                    <strong>Pix e cartão</strong>
+                </div>
+                <div class="glass-card">
+                    <span>Acompanhamento</span>
+                    <strong>Status de cada pedido</strong>
+                </div>
+                <div class="glass-card">
+                    <span>Sem mensalidade</span>
+                    <strong>Pague só o que usar</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="auth-card glass" data-reveal>
+            <div class="auth-card__head">
+                <h2>Criar conta</h2>
+                <p>Preencha os dados abaixo para começar.</p>
+            </div>
+
+            {% if registrationForm.vars.errors|length %}
+                <div class="alert alert--error" role="alert">
+                    {% for error in registrationForm.vars.errors %}<div>{{ error.message }}</div>{% endfor %}
+                </div>
+            {% endif %}
+
+            {{ form_start(registrationForm, {attr: {class: 'auth-form', toolname: 'register_pulsesmm', tooldescription: 'Cria uma conta no ' ~ site_name ~ '. O aceite dos termos e o consentimento de marketing permanecem sob controle do usuário.'}}) }}
+
+                <label class="field">
+                    <span>Nome completo</span>
+                    {{ form_widget(registrationForm.name, {attr: {class: 'control' ~ (registrationForm.name.vars.errors|length ? ' is-error' : ''), autocomplete: 'name', autofocus: 'autofocus', placeholder: 'Como devemos te chamar', toolparamdescription: 'Nome completo do usuário'}}) }}
+                    {% for error in registrationForm.name.vars.errors %}<small class="field-error" role="alert">{{ error.message }}</small>{% endfor %}
+                </label>
+
+                <label class="field">
+                    <span>E-mail</span>
+                    {{ form_widget(registrationForm.email, {attr: {class: 'control' ~ (registrationForm.email.vars.errors|length ? ' is-error' : ''), autocomplete: 'email', inputmode: 'email', placeholder: 'voce@exemplo.com', toolparamdescription: 'E-mail que será usado para entrar na conta'}}) }}
+                    {% for error in registrationForm.email.vars.errors %}<small class="field-error" role="alert">{{ error.message }}</small>{% endfor %}
+                </label>
+
+                {% set passwordErrors = registrationForm.plainPassword.vars.errors|merge(registrationForm.plainPassword.first.vars.errors) %}
+                <div class="field">
+                    <label for="{{ registrationForm.plainPassword.first.vars.id }}">Senha</label>
+                    <div class="password-wrap">
+                        {{ form_widget(registrationForm.plainPassword.first, {attr: {class: 'control' ~ (passwordErrors|length ? ' is-error' : ''), autocomplete: 'new-password', minlength: '8', placeholder: 'Mínimo 8 caracteres', 'data-pwd': 'first', toolparamdescription: 'Senha da nova conta, com no mínimo 8 caracteres'}}) }}
+                        <button type="button" class="password-toggle" data-toggle-password aria-label="Mostrar senha">Mostrar</button>
+                    </div>
+                    <small class="field-hint" id="pwdHint">Use ao menos 8 caracteres.</small>
+                    {% for error in passwordErrors %}<small class="field-error" role="alert">{{ error.message }}</small>{% endfor %}
+                </div>
+
+                <div class="field">
+                    <label for="{{ registrationForm.plainPassword.second.vars.id }}">Confirmar senha</label>
+                    <div class="password-wrap">
+                        {{ form_widget(registrationForm.plainPassword.second, {attr: {class: 'control', autocomplete: 'new-password', minlength: '8', placeholder: 'Repita a senha', 'data-pwd': 'second', toolparamdescription: 'Repetição da senha para confirmação'}}) }}
+                        <button type="button" class="password-toggle" data-toggle-password aria-label="Mostrar senha">Mostrar</button>
+                    </div>
+                    <small class="field-error" id="pwdMatch" role="alert" hidden>As senhas não coincidem.</small>
+                    {% for error in registrationForm.plainPassword.second.vars.errors %}<small class="field-error" role="alert">{{ error.message }}</small>{% endfor %}
+                </div>
+
+                <div class="checkbox-stack">
+                    <div>
+                        <label class="checkbox-row">
+                            {{ form_widget(registrationForm.agreeTerms) }}
+                            <span>Li e aceito os <a href="{{ path('app_terms') }}" target="_blank" rel="noopener">Termos de uso</a> e a <a href="{{ path('app_privacy') }}" target="_blank" rel="noopener">Política de privacidade</a>.</span>
+                        </label>
+                        {% for error in registrationForm.agreeTerms.vars.errors %}<small class="field-error" role="alert">{{ error.message }}</small>{% endfor %}
+                    </div>
+
+                    <label class="checkbox-row">
+                        {{ form_widget(registrationForm.marketingConsent) }}
+                        <span>Quero receber novidades e ofertas por e-mail (opcional).</span>
+                    </label>
+                </div>
+
+                <button type="submit" class="btn btn--primary btn--lg btn--block">Criar minha conta</button>
+            {{ form_end(registrationForm) }}
+
+            <div class="auth-card__footer">
+                <span>Já tem conta?</span>
+                <a href="{{ path('app_login') }}">Entrar</a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block javascripts %}
+    {{ parent() }}
+    <script src="{{ asset('js/register.js') }}" defer></script>
+{% endblock %}
