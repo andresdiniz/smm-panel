@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Entity\Service;
 use App\Repository\BlogPostRepository;
+use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -13,13 +15,17 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 #[AsCommand(
     name: 'app:seo:generate-sitemap-robots',
-    description: 'Gera public/sitemap.xml, public/robots.txt e public/.well-known/ard.json uma vez por dia.'
+    description: 'Gera sitemap.xml, robots.txt e ard.json e avisa os buscadores via IndexNow (uma vez por dia).'
 )]
 class GenerateSitemapRobotsCommand extends Command
 {
+    private const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow';
+    private const INDEXNOW_BATCH = 10000;
+
     private const STATIC_PAGES = [
         '/',
         '/servicos',
@@ -88,17 +94,23 @@ class GenerateSitemapRobotsCommand extends Command
 
     public function __construct(
         private readonly BlogPostRepository $posts,
+        private readonly EntityManagerInterface $entityManager,
+        private readonly HttpClientInterface $httpClient,
         private readonly Filesystem $filesystem,
         private readonly KernelInterface $kernel,
         #[Autowire('%seo.site_url%')]
         private readonly string $siteUrl,
+        #[Autowire('%kernel.secret%')]
+        private readonly string $appSecret,
     ) {
         parent::__construct();
     }
 
     protected function configure(): void
     {
-        $this->addOption('dry-run', null, InputOption::VALUE_NONE, 'Mostra o resultado sem gravar arquivos.');
+        $this
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Mostra o resultado sem gravar arquivos nem enviar ao IndexNow.')
+            ->addOption('no-indexnow', null, InputOption::VALUE_NONE, 'Gera os arquivos mas não envia URLs ao IndexNow.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -114,6 +126,7 @@ class GenerateSitemapRobotsCommand extends Command
             $output->writeln($robots);
             $output->writeln($ard);
             $output->writeln(sprintf('<info>[dry-run] sitemap com %d bytes.</info>', strlen($sitemap)));
+            $output->writeln(sprintf('<info>[dry-run] IndexNow: %d URLs pendentes de envio.</info>', count($this->pendingUrls($siteUrl))));
 
             return Command::SUCCESS;
         }
@@ -126,6 +139,10 @@ class GenerateSitemapRobotsCommand extends Command
             '<info>sitemap.xml, robots.txt e ard.json gerados (env: %s).</info>',
             $this->kernel->getEnvironment()
         ));
+
+        if (!$input->getOption('no-indexnow') && $this->kernel->getEnvironment() === 'prod') {
+            $output->writeln($this->submitIndexNow($siteUrl, $publicDir));
+        }
 
         return Command::SUCCESS;
     }
@@ -213,5 +230,118 @@ class GenerateSitemapRobotsCommand extends Command
             ['specVersion' => '0.91', 'entries' => $entries],
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
         ) . "\n";
+    }
+
+    private function indexNowKey(): string
+    {
+        return substr(hash('sha256', $this->appSecret . '|indexnow'), 0, 32);
+    }
+
+    private function indexNowStatePath(): string
+    {
+        return $this->kernel->getProjectDir() . '/var/seo/indexnow.json';
+    }
+
+    /**
+     * @return array<string, string> url => assinatura enviada por último
+     */
+    private function loadIndexNowState(): array
+    {
+        $path = $this->indexNowStatePath();
+        if (!is_file($path)) {
+            return [];
+        }
+
+        $data = json_decode((string) file_get_contents($path), true);
+
+        return is_array($data) ? $data : [];
+    }
+
+    /**
+     * @return array<string, string> url => assinatura (muda quando a página muda)
+     */
+    private function collectUrls(string $siteUrl): array
+    {
+        $urls = [];
+
+        foreach (self::STATIC_PAGES as $path) {
+            $urls[$siteUrl . $path] = 'static';
+        }
+
+        foreach ($this->posts->findPublishedForSitemap() as $post) {
+            $slug = $post->getSlug();
+            if (!$slug) {
+                continue;
+            }
+
+            $urls[$siteUrl . '/blog/' . rawurlencode($slug)] = $post->getUpdatedAt()
+                ? $post->getUpdatedAt()->format('Y-m-d\TH:i:s')
+                : 'post';
+        }
+
+        $services = $this->entityManager->getRepository(Service::class)->findBy(['active' => true], ['id' => 'ASC']);
+        foreach ($services as $service) {
+            $urls[sprintf('%s/servico/%d', $siteUrl, $service->getId())] = 'service';
+        }
+
+        return $urls;
+    }
+
+    /**
+     * @return array<string, string> somente URLs novas ou alteradas desde o último envio
+     */
+    private function pendingUrls(string $siteUrl): array
+    {
+        $state = $this->loadIndexNowState();
+
+        return array_filter(
+            $this->collectUrls($siteUrl),
+            static fn (string $signature, string $url): bool => ($state[$url] ?? null) !== $signature,
+            ARRAY_FILTER_USE_BOTH
+        );
+    }
+
+    private function submitIndexNow(string $siteUrl, string $publicDir): string
+    {
+        $pending = $this->pendingUrls($siteUrl);
+        if ($pending === []) {
+            return '<info>IndexNow: nenhuma URL nova ou alterada.</info>';
+        }
+
+        $key = $this->indexNowKey();
+        $this->filesystem->dumpFile($publicDir . '/' . $key . '.txt', $key);
+
+        $host = (string) parse_url($siteUrl, PHP_URL_HOST);
+        $state = $this->loadIndexNowState();
+        $sent = 0;
+
+        foreach (array_chunk($pending, self::INDEXNOW_BATCH, true) as $chunk) {
+            try {
+                $status = $this->httpClient->request('POST', self::INDEXNOW_ENDPOINT, [
+                    'json' => [
+                        'host' => $host,
+                        'key' => $key,
+                        'keyLocation' => $siteUrl . '/' . $key . '.txt',
+                        'urlList' => array_keys($chunk),
+                    ],
+                    'timeout' => 15,
+                ])->getStatusCode();
+            } catch (\Throwable $e) {
+                return sprintf('<comment>IndexNow: falha de rede (%s). Tenta de novo amanhã.</comment>', $e->getMessage());
+            }
+
+            if ($status !== 200 && $status !== 202) {
+                return sprintf('<comment>IndexNow: resposta HTTP %d. Tenta de novo amanhã.</comment>', $status);
+            }
+
+            $state = array_merge($state, $chunk);
+            $sent += count($chunk);
+            $this->filesystem->dumpFile(
+                $this->indexNowStatePath(),
+                json_encode($state, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
+            );
+        }
+
+        return sprintf('<info>IndexNow: %d URLs enviadas.</info>', $sent);
     }
 }
