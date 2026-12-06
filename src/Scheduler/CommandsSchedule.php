@@ -41,6 +41,12 @@ final class CommandsSchedule implements ScheduleProviderInterface
             ->stateful($this->cache)
             // Catalogo de IA e sitemap de servicos (a descricao do comando pede execucao horaria).
             ->add(RecurringMessage::every('1 hour', new RunCommandMessage('app:seo:refresh-services --no-interaction')))
+            // sitemap.xml (paginas + blog) e robots.txt: servicos e posts mudam, entao regenera 1x por dia as 03:00 de Sao Paulo.
+            ->add(RecurringMessage::cron(
+                '0 3 * * *',
+                new RunCommandMessage('app:seo:generate-sitemap-robots --no-interaction'),
+                $timezone,
+            ))
             // Limites dos servicos nos providers: enfileira SyncServicesMessage em orders_low.
             ->add(RecurringMessage::every('30 minutes', new RunCommandMessage('smm:services:sync-async --no-interaction')))
             // Cotacoes e recalculo do preco de TODOS os servicos, 06:00 de Sao Paulo (antes do relatorio das 07:00).
