@@ -1,5 +1,3 @@
-@import url('auth.css');
-
 .auth-form .field-error {
   display: block;
   margin-top: 6px;
@@ -7,6 +5,8 @@
   line-height: 1.4;
   color: var(--danger, #dc2626);
 }
+
+.auth-form .field-error[hidden] { display: none; }
 
 .auth-form .field-hint {
   display: block;
