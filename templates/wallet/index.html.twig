@@ -9,7 +9,7 @@
    WALLET INDEX
    ════════════════════════════════════════════ */
 
-/* ─ Hero ──────────────────────────────────────── */
+/* ─ Hero ──────────────────────────────────────────── */
 .wh {
   position: relative;
   overflow: hidden;
@@ -122,7 +122,7 @@
 }
 .wh__btn-ghost:hover { background: rgba(255,255,255,.2); }
 
-/* ─ KPI grid ────────────────────────────────── */
+/* ─ KPI grid ────────────────────────────────────────── */
 .wkpis {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -155,7 +155,7 @@
 .wkpi__val { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1; color: var(--text); }
 .wkpi__val--green { color: var(--green,#437a22); }
 
-/* ─ Tabela extrato ───────────────────────── */
+/* ─ Tabela extrato ─────────────────────────────────────── */
 .wtcard {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -310,9 +310,10 @@
 </div>
 
 {# ── KPIs ── #}
+{# Total depositado: soma apenas depósitos aprovados (gastos e reembolsos ficam de fora) #}
 {% set total_dep = 0 %}
 {% for tx in transactions %}
-  {% if tx.status == 'approved' %}{% set total_dep = total_dep + tx.amountCents %}{% endif %}
+  {% if tx.status == 'approved' and tx.type == 'deposit' %}{% set total_dep = total_dep + tx.amountCents %}{% endif %}
 {% endfor %}
 
 <div class="wkpis" data-reveal>
