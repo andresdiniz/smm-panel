@@ -220,7 +220,9 @@ final class GenericSmmProvider implements SmmProviderInterface
     }
 
     /**
-     * @return array<int, array{service: string, name: string, type: string, rate: string, min: string, max: string, category: string}>
+     * `refill` só está presente quando a API do provider o informa.
+     *
+     * @return array<int, array{service: string, name: string, type: string, rate: string, min: string, max: string, category: string, refill?: bool|int|string}>
      */
     public function getServices(): array
     {
@@ -258,15 +260,23 @@ final class GenericSmmProvider implements SmmProviderInterface
                 );
             }
 
-            return array_map(static fn(array $s) => [
-                'service'  => (string) ($s['service']  ?? ''),
-                'name'     => (string) ($s['name']     ?? ''),
-                'type'     => (string) ($s['type']     ?? ''),
-                'rate'     => (string) ($s['rate']     ?? '0'),
-                'min'      => (string) ($s['min']      ?? '0'),
-                'max'      => (string) ($s['max']      ?? '0'),
-                'category' => (string) ($s['category'] ?? ''),
-            ], $raw);
+            return array_map(static function (array $s): array {
+                $item = [
+                    'service'  => (string) ($s['service']  ?? ''),
+                    'name'     => (string) ($s['name']     ?? ''),
+                    'type'     => (string) ($s['type']     ?? ''),
+                    'rate'     => (string) ($s['rate']     ?? '0'),
+                    'min'      => (string) ($s['min']      ?? '0'),
+                    'max'      => (string) ($s['max']      ?? '0'),
+                    'category' => (string) ($s['category'] ?? ''),
+                ];
+
+                if (array_key_exists('refill', $s)) {
+                    $item['refill'] = $s['refill'];
+                }
+
+                return $item;
+            }, $raw);
 
         } catch (ProviderTechnicalException $e) {
             throw $e;
