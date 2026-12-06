@@ -13,7 +13,7 @@
    - Fundo body ≠ surface dos cards para profundidade visual
 ================================================================ */
 
-/* ── KPI GRID ─────────────────────────────────────────────── */
+/* ── KPI GRID ───────────────────────────────────────────────────────── */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -111,7 +111,7 @@
 }
 .kpi__link:hover { opacity: 1; gap: 8px; }
 
-/* ── QUICK ACTIONS ────────────────────────────────────────── */
+/* ── QUICK ACTIONS ────────────────────────────────────────────────── */
 .quick-actions {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -120,7 +120,7 @@
 }
 @media (max-width: 600px) { .quick-actions { grid-template-columns: repeat(2, 1fr); } }
 
-/* ── CARD WRAPPER ─────────────────────────────────────────── */
+/* ── CARD WRAPPER ─────────────────────────────────────────────────── */
 .card--padded {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -155,7 +155,7 @@
   flex-shrink: 0;
 }
 
-/* ── ORDERS TABLE ─────────────────────────────────────────── */
+/* ── ORDERS TABLE ─────────────────────────────────────────────────── */
 .data-table .col-id     { width: 52px;  min-width: 44px; }
 .data-table .col-svc    { width: 36%;   min-width: 180px; }
 .data-table .col-url    { width: 22%;   min-width: 120px; }
@@ -257,7 +257,7 @@
 {% block body %}
 <main class="site-main customer-dashboard">
 
-{# ── KPIs ───────────────────────────────────────────────── #}
+{# ── KPIs ───────────────────────────────────────────────────────── #}
 <div class="kpi-grid" data-reveal>
 
   <div class="kpi card--padded">
@@ -320,7 +320,7 @@
 
 </div>
 
-{# ── AÇÕES RÁPIDAS ──────────────────────────────────────── #}
+{# ── AÇÕES RÁPIDAS ──────────────────────────────────────────────── #}
 <div class="quick-actions" data-reveal data-delay="1">
 
   <a href="{{ path('app_order_new') }}" class="quick-action">
@@ -345,7 +345,7 @@
 
 </div>
 
-{# ── PEDIDOS RECENTES ────────────────────────────────── #}
+{# ── PEDIDOS RECENTES ───────────────────────────────────────── #}
 <div class="card--padded" data-reveal data-delay="2">
 
   <div class="card__head">
@@ -440,9 +440,14 @@
 
   <div class="card__foot">
     <span class="card__foot-info">Mostrando {{ recentOrders|length }} pedidos recentes</span>
-    <a href="{{ path('app_order_new') }}" class="page-btn">
-      Novo pedido <i data-lucide="plus" width="10" height="10"></i>
-    </a>
+    <div class="pagination">
+      <a href="{{ path('app_order_index') }}" class="page-btn">
+        Ver todos <i data-lucide="arrow-right" width="10" height="10"></i>
+      </a>
+      <a href="{{ path('app_order_new') }}" class="page-btn">
+        Novo pedido <i data-lucide="plus" width="10" height="10"></i>
+      </a>
+    </div>
   </div>
 
   {% else %}

@@ -7,6 +7,7 @@ namespace App\Repository;
 use App\Entity\Order;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\Tools\Pagination\Paginator;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -30,6 +31,55 @@ class OrderRepository extends ServiceEntityRepository
             ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * Pagina os pedidos do usuario, opcionalmente filtrando por status.
+     *
+     * @param list<string>|null $statuses null = todos os status
+     * @return list<Order>
+     */
+    public function paginateByUser(User $user, ?array $statuses, int $page, int $perPage = 20): array
+    {
+        $qb = $this->createQueryBuilder('o')
+            ->join('o.service', 's')
+            ->addSelect('s')
+            ->andWhere('o.user = :user')
+            ->setParameter('user', $user)
+            ->orderBy('o.createdAt', 'DESC')
+            ->addOrderBy('o.id', 'DESC')
+            ->setFirstResult(max(0, ($page - 1) * $perPage))
+            ->setMaxResults($perPage);
+
+        if ($statuses !== null) {
+            $qb->andWhere('o.status IN (:statuses)')
+                ->setParameter('statuses', $statuses);
+        }
+
+        return iterator_to_array(new Paginator($qb->getQuery(), false), false);
+    }
+
+    /**
+     * Contagem de pedidos do usuario por status.
+     *
+     * @return array<string, int>
+     */
+    public function countByUserGroupedByStatus(User $user): array
+    {
+        $rows = $this->createQueryBuilder('o')
+            ->select('o.status AS status, COUNT(o.id) AS cnt')
+            ->andWhere('o.user = :user')
+            ->setParameter('user', $user)
+            ->groupBy('o.status')
+            ->getQuery()
+            ->getArrayResult();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(string) $row['status']] = (int) $row['cnt'];
+        }
+
+        return $result;
     }
 
     /** Retorna todos os pedidos do usuário filtrando por uma lista de status. */

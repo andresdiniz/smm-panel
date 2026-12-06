@@ -10,6 +10,7 @@ use App\Entity\Wallet;
 use App\Entity\WalletTransaction;
 use App\Enum\TransactionType;
 use App\Message\Order\SyncOrderStatusMessage;
+use App\Repository\OrderRepository;
 use App\Repository\ServiceRepository;
 use App\Repository\WalletRepository;
 use App\Smm\Exception\ProviderBusinessException;
@@ -33,6 +34,22 @@ class OrderController extends AbstractController
     /** Delay do primeiro sync de status após envio bem-sucedido (2 min). */
     private const FIRST_SYNC_DELAY_MS = 120_000;
 
+    /** Pedidos por página na lista /order. */
+    private const LIST_PER_PAGE = 20;
+
+    /** Abas da lista /order: chave => rótulo e status incluídos (null = todos). */
+    private const LIST_TABS = [
+        'all'       => ['label' => 'Todos', 'statuses' => null],
+        'active'    => ['label' => 'Em andamento', 'statuses' => [
+            Order::STATUS_PENDING,
+            Order::STATUS_PROCESSING,
+            Order::STATUS_IN_PROGRESS,
+        ]],
+        'completed' => ['label' => 'Concluídos', 'statuses' => ['completed']],
+        'partial'   => ['label' => 'Parciais', 'statuses' => [Order::STATUS_PARTIAL]],
+        'cancelled' => ['label' => 'Cancelados', 'statuses' => [Order::STATUS_CANCELLED, 'refunded']],
+    ];
+
     public function __construct(
         private readonly ServiceRepository      $serviceRepository,
         private readonly WalletRepository       $walletRepository,
@@ -42,6 +59,46 @@ class OrderController extends AbstractController
         private readonly LoggerInterface        $logger,
         private readonly BrowserPushNotificationService $browserPush,
     ) {}
+
+    /**
+     * Lista os pedidos do usuário autenticado, com abas por status e paginação.
+     */
+    #[Route('', name: 'index', methods: ['GET'])]
+    public function index(Request $request, OrderRepository $orders): Response
+    {
+        $user = $this->getUser();
+
+        $tab = (string) $request->query->get('tab', 'all');
+        if (!isset(self::LIST_TABS[$tab])) {
+            $tab = 'all';
+        }
+
+        $byStatus = $orders->countByUserGroupedByStatus($user);
+        $counts   = [];
+        foreach (self::LIST_TABS as $key => $definition) {
+            $counts[$key] = $definition['statuses'] === null
+                ? array_sum($byStatus)
+                : array_sum(array_intersect_key($byStatus, array_flip($definition['statuses'])));
+        }
+
+        $total = $counts[$tab];
+        $pages = max(1, (int) ceil($total / self::LIST_PER_PAGE));
+        $page  = min($pages, max(1, (int) $request->query->get('page', 1)));
+
+        $items = $total > 0
+            ? $orders->paginateByUser($user, self::LIST_TABS[$tab]['statuses'], $page, self::LIST_PER_PAGE)
+            : [];
+
+        return $this->render('order/index.html.twig', [
+            'tabs'   => self::LIST_TABS,
+            'counts' => $counts,
+            'tab'    => $tab,
+            'orders' => $items,
+            'page'   => $page,
+            'pages'  => $pages,
+            'total'  => $total,
+        ]);
+    }
 
     /**
      * Exibe o formulário de novo pedido.
@@ -77,7 +134,7 @@ class OrderController extends AbstractController
         $quantity  = (int) $request->request->get('quantity');
         $targetUrl = trim($request->request->get('target_url', ''));
 
-        // ── Validações básicas ─────────────────────────────────────────
+        // ── Validações básicas ────────────────────────────────────────────────
         if (!$targetUrl || !filter_var($targetUrl, FILTER_VALIDATE_URL)) {
             $this->addFlash('error', 'URL alvo inválida.');
             return $this->redirectToRoute('app_order_new');
@@ -106,7 +163,7 @@ class OrderController extends AbstractController
             return $this->redirectToRoute('app_order_new');
         }
 
-        // ── Verifica provider antes de debitar ─────────────────────────
+        // ── Verifica provider antes de debitar ────────────────────────────────────────────
         $slug = $service->getProviderSlug();
         if (!$slug || !$this->registry->has($slug)) {
             $this->addFlash('error', 'Serviço temporariamente indisponível. Tente novamente.');
@@ -116,7 +173,7 @@ class OrderController extends AbstractController
             return $this->redirectToRoute('app_order_new');
         }
 
-        // ── Debita saldo e persiste pedido (STATUS_PENDING) ──────────────
+        // ── Debita saldo e persiste pedido (STATUS_PENDING) ─────────────────────────────────
         $order = new Order();
         $order->setUser($user);
         $order->setService($service);
@@ -141,7 +198,7 @@ class OrderController extends AbstractController
             return $this->redirectToRoute('app_order_new');
         }
 
-        // ── Envia ao provider AGORA (síncrono) ────────────────────────
+        // ── Envia ao provider AGORA (síncrono) ────────────────────────────────────
         $provider = $this->registry->get($slug);
         $startMs  = (int) round(microtime(true) * 1000);
 
@@ -245,7 +302,7 @@ class OrderController extends AbstractController
         return $this->render('order/show.html.twig', ['order' => $order]);
     }
 
-    // ── Helpers privados ──────────────────────────────────────────────
+    // ── Helpers privados ─────────────────────────────────────────────────────────
 
     /**
      * Reembolso de emergência via DBAL puro, usado quando o EntityManager

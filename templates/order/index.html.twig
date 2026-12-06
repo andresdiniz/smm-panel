@@ -1,0 +1,123 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Meus pedidos — {{ site_name }}{% endblock %}
+{% block page_title %}Meus pedidos{% endblock %}
+
+{% block stylesheets %}{{ parent() }}
+<link rel="stylesheet" href="{{ asset('css/order-list.css') }}">
+{% endblock %}
+
+{% block content %}
+{% set statusLabels = {
+  'pending': 'Aguardando',
+  'processing': 'Processando',
+  'in_progress': 'Em andamento',
+  'completed': 'Concluído',
+  'partial': 'Parcial',
+  'cancelled': 'Cancelado',
+  'refunded': 'Estornado'
+} %}
+{% set statusClass = {
+  'pending': 'pending',
+  'processing': 'processing',
+  'in_progress': 'processing',
+  'completed': 'completed',
+  'partial': 'partial',
+  'cancelled': 'cancelled',
+  'refunded': 'refunded'
+} %}
+
+<section class="ol" data-reveal>
+
+  <div class="ol__head">
+    <h1 class="ol__title">Meus pedidos</h1>
+    <a href="{{ path('app_order_new') }}" class="ol__new">
+      <i data-lucide="plus" width="15" height="15" aria-hidden="true"></i>
+      Novo pedido
+    </a>
+  </div>
+
+  <nav class="ol__tabs" aria-label="Filtrar pedidos por status">
+    {% for key, definition in tabs %}
+      <a href="{{ path('app_order_index', {tab: key}) }}"
+         class="ol__tab{{ key == tab ? ' is-active' : '' }}"{% if key == tab %} aria-current="page"{% endif %}>
+        {{ definition.label }}
+        <span class="ol__tab-count">{{ counts[key] }}</span>
+      </a>
+    {% endfor %}
+  </nav>
+
+  {% if orders|length > 0 %}
+    <div class="ol__card">
+      <div class="ol__wrap">
+        <table class="ol__table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Serviço</th>
+              <th>URL</th>
+              <th class="ol__num">Qtd</th>
+              <th class="ol__num">Valor</th>
+              <th>Status</th>
+              <th>Data</th>
+              <th><span class="ol__sr">Ações</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for order in orders %}
+              {% set st = order.status|lower %}
+              <tr>
+                <td class="ol__muted">{{ order.id }}</td>
+                <td>
+                  <span class="ol__svc">{{ order.service.name }}</span>
+                  {% if order.service.category %}<span class="ol__cat">{{ order.service.category }}</span>{% endif %}
+                </td>
+                <td>
+                  <a href="{{ order.targetUrl }}" target="_blank" rel="noopener noreferrer" class="ol__url" title="{{ order.targetUrl }}">{{ order.targetUrl }}</a>
+                </td>
+                <td class="ol__num">{{ order.quantity|number_format(0, ',', '.') }}</td>
+                <td class="ol__num">R$&thinsp;{{ (order.amountCents / 100)|number_format(2, ',', '.') }}</td>
+                <td>
+                  <span class="ol__badge ol__badge--{{ statusClass[st]|default('processing') }}">
+                    {{ statusLabels[st]|default(st|replace({'_': ' '})|capitalize) }}
+                  </span>
+                </td>
+                <td class="ol__muted ol__nowrap">{{ order.createdAt|date('d/m/y H:i') }}</td>
+                <td><a href="{{ path('app_order_show', {id: order.id}) }}" class="ol__view">Ver</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="ol__foot">
+        <span class="ol__muted">{{ total }} pedido{{ total != 1 ? 's' : '' }} · página {{ page }} de {{ pages }}</span>
+        {% if pages > 1 %}
+          <div class="ol__pager">
+            {% if page > 1 %}
+              <a href="{{ path('app_order_index', {tab: tab, page: page - 1}) }}" class="ol__page" rel="prev">← Anterior</a>
+            {% endif %}
+            {% if page < pages %}
+              <a href="{{ path('app_order_index', {tab: tab, page: page + 1}) }}" class="ol__page" rel="next">Próxima →</a>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <div class="ol__empty">
+      <i data-lucide="inbox" width="40" height="40" aria-hidden="true"></i>
+      {% if tab == 'all' %}
+        <h2>Nenhum pedido ainda</h2>
+        <p>Crie seu primeiro pedido e acompanhe o resultado aqui.</p>
+        <a href="{{ path('app_order_new') }}" class="ol__new">Criar pedido</a>
+      {% else %}
+        <h2>Nenhum pedido nesta aba</h2>
+        <p>Veja todos os seus pedidos na aba "Todos".</p>
+        <a href="{{ path('app_order_index') }}" class="ol__page">Ver todos</a>
+      {% endif %}
+    </div>
+  {% endif %}
+
+</section>
+{% endblock %}
