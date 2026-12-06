@@ -1,9 +1,11 @@
+@import url('auth.css');
+
 .auth-form .field-error {
   display: block;
   margin-top: 6px;
   font-size: .82rem;
   line-height: 1.4;
-  color: #e05252;
+  color: var(--danger, #dc2626);
 }
 
 .auth-form .field-hint {
@@ -11,16 +13,16 @@
   margin-top: 6px;
   font-size: .8rem;
   line-height: 1.4;
-  opacity: .7;
+  color: var(--text-3, #9a9a9a);
 }
 
-.auth-form .field-hint.is-weak { color: #e05252; opacity: 1; }
-.auth-form .field-hint.is-ok { color: #d99a00; opacity: 1; }
-.auth-form .field-hint.is-strong { color: #3a9a4a; opacity: 1; }
+.auth-form .field-hint.is-weak { color: var(--danger, #dc2626); }
+.auth-form .field-hint.is-ok { color: var(--warning, #b45309); }
+.auth-form .field-hint.is-strong { color: var(--success, #16a34a); }
 
 .auth-form .control.is-error {
-  border-color: #e05252;
-  box-shadow: 0 0 0 3px rgba(224, 82, 82, .15);
+  border-color: var(--danger, #dc2626);
+  box-shadow: 0 0 0 3px var(--danger-bg, rgba(220,38,38,.1));
 }
 
 .password-wrap {
@@ -43,24 +45,30 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: inherit;
+  color: var(--text-2, inherit);
   font: inherit;
   font-size: .8rem;
   font-weight: 600;
-  opacity: .7;
   cursor: pointer;
 }
 
 .password-toggle:hover,
-.password-toggle:focus-visible { opacity: 1; }
+.password-toggle:focus-visible {
+  color: var(--primary);
+  background: var(--primary-bg, rgba(13,148,136,.08));
+}
 
 .checkbox-stack {
   display: grid;
   gap: 12px;
-  margin: 4px 0 16px;
+  margin: 4px 0 4px;
 }
 
 .checkbox-stack .checkbox-row a {
   font-weight: 600;
   text-decoration: underline;
+}
+
+.auth-form .field > label {
+  display: block;
 }

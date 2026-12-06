@@ -3,6 +3,11 @@
 {% block title %}Entrar — {{ site_name }}{% endblock %}
 {% block description %}Acesse sua conta {{ site_name }} com uma interface rápida, elegante e otimizada para mobile.{% endblock %}
 
+{% block stylesheets %}
+    {{ parent() }}
+    <link rel="stylesheet" href="{{ asset('css/auth.css') }}">
+{% endblock %}
+
 {% block body %}
 <section class="auth-page">
     <div class="container auth-page__grid">
