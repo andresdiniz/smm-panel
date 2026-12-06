@@ -1,0 +1,42 @@
+.service-page{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+.service-breadcrumb{display:flex;flex-wrap:wrap;gap:8px;font-size:.875rem;color:#64748b;margin-bottom:20px}
+.service-breadcrumb a{color:#087f86;text-decoration:none}
+.service-breadcrumb a:hover{text-decoration:underline}
+.service-layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.service-main{display:grid;gap:20px}
+.service-hero{background:linear-gradient(135deg,#087f86,#0b5f66);color:#fff;border-radius:16px;padding:32px}
+.service-hero h1{margin:6px 0 12px;font-size:clamp(1.5rem,3vw,2.1rem);line-height:1.2;color:#fff}
+.service-hero .service-category{margin:0;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.service-lead{margin:0 0 16px;opacity:.95;line-height:1.6}
+.service-badges{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
+.service-badges li{background:rgba(255,255,255,.16);border-radius:999px;padding:6px 12px;font-size:.8rem}
+.service-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px}
+.service-card h2{margin:0 0 16px;font-size:1.15rem}
+.service-steps{list-style:none;counter-reset:step;margin:0;padding:0;display:grid;gap:14px}
+.service-steps li{counter-increment:step;display:grid;grid-template-columns:36px 1fr;column-gap:12px}
+.service-steps li::before{content:counter(step);grid-row:span 2;width:36px;height:36px;border-radius:50%;background:#e6f4f5;color:#087f86;font-weight:700;display:flex;align-items:center;justify-content:center}
+.service-steps span{color:#64748b;font-size:.9rem}
+.service-faq{border-top:1px solid #e2e8f0;padding:12px 0}
+.service-faq:first-of-type{border-top:0}
+.service-faq summary{cursor:pointer;font-weight:600}
+.service-faq p{margin:8px 0 0;color:#475569}
+.service-buy{position:sticky;top:88px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 8px 24px rgba(15,23,42,.06);display:grid;gap:14px}
+.service-price{margin:0;font-size:2rem;font-weight:800;color:#0f172a;line-height:1.1}
+.service-price__from,.service-price__unit{display:block;font-size:.85rem;font-weight:500;color:#64748b}
+.service-limits{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}
+.service-limits div{background:#f1f5f9;border-radius:10px;padding:10px 12px}
+.service-limits dt{font-size:.75rem;color:#64748b}
+.service-limits dd{margin:2px 0 0;font-weight:700}
+.service-cta{display:block;text-align:center;width:100%;box-sizing:border-box}
+.service-buy__note{margin:0;font-size:.8rem;color:#64748b;text-align:center}
+@media (max-width:860px){
+  .service-layout{grid-template-columns:1fr}
+  .service-buy{position:static;order:-1}
+  .service-hero{padding:24px}
+}
+@media (prefers-color-scheme:dark){
+  .service-card,.service-buy{background:#111827;border-color:#1f2937;color:#e5e7eb}
+  .service-price{color:#f9fafb}
+  .service-limits div{background:#1f2937}
+  .service-steps li::before{background:#0b3a3e;color:#5eead4}
+}
