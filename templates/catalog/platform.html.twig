@@ -47,7 +47,10 @@
                 {% if app.user %}
                     <a class="btn btn-primary" href="{{ path('app_order_new', {service: service.id}) }}">Criar pedido</a>
                 {% else %}
-                    <a class="btn btn-primary" href="{{ path('app_register') }}">Criar conta para pedir</a>
+                    <div class="service-actions" style="display:flex;flex-wrap:wrap;gap:8px">
+                        <a class="btn btn-primary" href="{{ path('app_register') }}">Criar conta</a>
+                        <a class="btn btn-secondary" href="{{ path('app_login') }}">Entrar</a>
+                    </div>
                 {% endif %}
             </article>
         {% endfor %}
