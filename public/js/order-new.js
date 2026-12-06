@@ -165,4 +165,11 @@
 
   renderChips();
   rebuild();
+
+  // Pre-selecao via /order/new?service=ID (vindo do catalogo); ID inexistente e ignorado.
+  const preselect = new URLSearchParams(window.location.search).get('service');
+  if (preselect && all.some(function(s){ return s.id === preselect; })) {
+    sel.value = preselect;
+    update();
+  }
 })();

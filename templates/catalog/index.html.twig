@@ -48,7 +48,11 @@
                     R$ {{ (service.pricePerThousandCents / 100)|number_format(2, ',', '.') }}
                     <span>por 1.000 unidades</span>
                 </p>
-                <a class="btn btn-primary" href="{{ path('app_register') }}">Criar conta para pedir</a>
+                {% if app.user %}
+                    <a class="btn btn-primary" href="{{ path('app_order_new', {service: service.id}) }}">Criar pedido</a>
+                {% else %}
+                    <a class="btn btn-primary" href="{{ path('app_register') }}">Criar conta para pedir</a>
+                {% endif %}
             </article>
         {% else %}
             <p class="empty-state">Ainda não há serviços disponíveis. Volte em breve.</p>
