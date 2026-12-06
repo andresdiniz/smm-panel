@@ -1,461 +1,152 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Carteira — PulseSMM{% endblock %}
+{% block title %}Carteira — {{ site_name }}{% endblock %}
 {% block page_title %}Carteira{% endblock %}
 
 {% block stylesheets %}{{ parent() }}
-<style>
-/* ════════════════════════════════════════════
-   WALLET INDEX
-   ════════════════════════════════════════════ */
-
-/* ─ Hero ──────────────────────────────────────────── */
-.wh {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, #01696f 0%, #08444a 55%, #0b3638 100%);
-  border-radius: var(--r4);
-  padding: 36px 40px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  color: #fff;
-  margin-bottom: 20px;
-  box-shadow: 0 8px 32px rgba(1,105,111,.28);
-}
-.wh::before {
-  content: '';
-  position: absolute;
-  top: -70px; right: -70px;
-  width: 260px; height: 260px;
-  border-radius: 50%;
-  background: rgba(255,255,255,.07);
-  pointer-events: none;
-}
-.wh::after {
-  content: '';
-  position: absolute;
-  bottom: -90px; left: 38%;
-  width: 300px; height: 300px;
-  border-radius: 50%;
-  background: rgba(255,255,255,.04);
-  pointer-events: none;
-}
-.wh__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(255,255,255,.15);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255,255,255,.2);
-  border-radius: 99px;
-  padding: 4px 12px;
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  margin-bottom: 12px;
-  color: rgba(255,255,255,.92);
-  width: fit-content;
-}
-.wh__label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: .85rem;
-  font-weight: 500;
-  opacity: .72;
-  margin-bottom: 6px;
-}
-.wh__amount {
-  font-size: clamp(2.1rem, 5.5vw, 3.4rem);
-  font-weight: 900;
-  letter-spacing: -0.04em;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.wh__actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex-shrink: 0;
-  position: relative;
-  z-index: 1;
-}
-.wh__btn-solid {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 20px;
-  background: #fff;
-  color: #01696f;
-  border: none;
-  border-radius: var(--r3);
-  font-size: .88rem;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0,0,0,.18);
-  transition: background 140ms ease, box-shadow 140ms ease;
-  white-space: nowrap;
-}
-.wh__btn-solid:hover { background: rgba(255,255,255,.88); box-shadow: 0 4px 20px rgba(0,0,0,.22); }
-.wh__btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 20px;
-  background: rgba(255,255,255,.12);
-  color: #fff;
-  border: 1.5px solid rgba(255,255,255,.3);
-  border-radius: var(--r3);
-  font-size: .88rem;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  transition: background 140ms ease;
-  white-space: nowrap;
-}
-.wh__btn-ghost:hover { background: rgba(255,255,255,.2); }
-
-/* ─ KPI grid ────────────────────────────────────────── */
-.wkpis {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-  margin-bottom: 20px;
-}
-.wkpi {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r3);
-  padding: 18px 20px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: box-shadow 160ms ease, transform 160ms ease;
-}
-.wkpi:hover { box-shadow: var(--sh-md); transform: translateY(-2px); }
-.wkpi__icon {
-  width: 36px; height: 36px;
-  border-radius: var(--r2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.wkpi__icon--teal  { background: var(--acc-soft); color: var(--acc); }
-.wkpi__icon--blue  { background: color-mix(in oklab,#154f82 12%,transparent); color: var(--blue,#3a7fc1); }
-.wkpi__icon--gold  { background: color-mix(in oklab,#9c7400 12%,transparent); color: var(--gold,#b08a00); }
-.wkpi__icon--green { background: color-mix(in oklab,#1e5e14 12%,transparent); color: var(--green,#437a22); }
-.wkpi__label { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--text-2); }
-.wkpi__val { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1; color: var(--text); }
-.wkpi__val--green { color: var(--green,#437a22); }
-
-/* ─ Tabela extrato ─────────────────────────────────────── */
-.wtcard {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r4);
-  overflow: hidden;
-}
-.wtcard__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--border);
-}
-.wtcard__head h2 { font-size: .9rem; font-weight: 700; letter-spacing: -0.01em; }
-.wtcard__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: 99px;
-  font-size: .7rem;
-  font-weight: 700;
-  background: var(--surface-off);
-  color: var(--text-2);
-  border: 1px solid var(--border);
-}
-.wtcard__wrap { overflow-x: auto; }
-
-.wt { width: 100%; border-collapse: collapse; }
-.wt thead tr { border-bottom: 1.5px solid var(--border); }
-.wt thead th {
-  padding: 10px 16px;
-  font-size: .68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--text-2);
-  text-align: left;
-  white-space: nowrap;
-  background: var(--surface);
-}
-.wt tbody tr { border-bottom: 1px solid var(--border); transition: background 120ms ease; }
-.wt tbody tr:last-child { border-bottom: none; }
-.wt tbody tr:hover { background: var(--surface-off); }
-.wt tbody tr.row--pending {
-  background: color-mix(in oklab, var(--gold,#b08a00) 5%, transparent);
-}
-.wt tbody tr.row--pending:hover {
-  background: color-mix(in oklab, var(--gold,#b08a00) 9%, transparent);
-}
-.wt td { padding: 12px 16px; font-size: .875rem; vertical-align: middle; }
-
-/* larguras */
-.wt .col-date   { width: 140px; white-space: nowrap; }
-.wt .col-type   { width: 120px; }
-.wt .col-method { width: 110px; }
-.wt .col-status { width: 140px; }
-.wt .col-val    { text-align: right; white-space: nowrap; }
-
-.td-date-main { font-size: .85rem; font-variant-numeric: tabular-nums; color: var(--text); }
-.td-date-sub  { font-size: .72rem; color: var(--text-2); opacity: .7; margin-top: 2px; }
-
-/* badge de tipo */
-.bt {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 99px;
-  font-size: .72rem;
-  font-weight: 600;
-  white-space: nowrap;
-  border: 1px solid transparent;
-}
-.bt--deposit { background: color-mix(in oklab,#01696f 11%,transparent); color: var(--acc,#01696f); border-color: color-mix(in oklab,#01696f 22%,transparent); }
-.bt--expense { background: color-mix(in oklab,#a1364a 10%,transparent); color: var(--red,#a1364a); border-color: color-mix(in oklab,#a1364a 22%,transparent); }
-.bt--refund  { background: color-mix(in oklab,#3a7fc1 11%,transparent); color: var(--blue,#3a7fc1); border-color: color-mix(in oklab,#3a7fc1 22%,transparent); }
-
-.td-method { font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); font-weight: 600; }
-
-/* badges status */
-.bs {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 99px;
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .03em;
-  white-space: nowrap;
-  text-decoration: none;
-}
-.bs--ok    { background: color-mix(in oklab,#437a22 12%,transparent); color: var(--green,#437a22); }
-.bs--pend  { background: color-mix(in oklab,#b08a00 14%,transparent); color: var(--gold,#b08a00); }
-.bs--cancel{ background: color-mix(in oklab,#a1364a 12%,transparent); color: var(--red,#a1364a); }
-
-.td-val { font-weight: 700; font-variant-numeric: tabular-nums; font-size: .92rem; color: var(--text-2); }
-.td-val--credit { color: var(--green,#437a22); }
-.td-val--debit  { color: var(--red,#a1364a); }
-
-/* empty state */
-.wempty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 60px 32px; gap: 10px; }
-.wempty svg { color: var(--text-2); opacity: .5; }
-.wempty h3  { font-size: .95rem; font-weight: 700; color: var(--text); }
-.wempty p   { font-size: .85rem; color: var(--text-2); max-width: 30ch; }
-
-/* responsivo */
-@media (max-width: 900px) { .wkpis { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 640px) {
-  .wh { flex-direction: column; align-items: flex-start; padding: 24px 20px; }
-  .wh__actions { flex-direction: row; width: 100%; }
-  .wh__btn-solid, .wh__btn-ghost { flex: 1; justify-content: center; }
-  .wkpis { grid-template-columns: repeat(2, 1fr); }
-  .wt thead th, .wt td { padding: 8px 10px; }
-  .wt .col-type { display: none; }
-}
-</style>
+<link rel="stylesheet" href="{{ asset('css/finance.css') }}">
 {% endblock %}
 
 {% block content %}
-<section class="wallet-page">
-
-{# Fuso horário: usa timezone do usuário se disponivel, senão UTC-3 (Brasília) #}
+{# Fuso horário: usa o do usuário, se existir; senão, Brasília #}
 {% set tz = app.user.timezone is defined and app.user.timezone ? app.user.timezone : 'America/Sao_Paulo' %}
+{% set pendingPayments = transactions|filter(t => t.status == 'pending') %}
+{% set methodLabels = {'pix': 'Pix', 'credit_card': 'Cartão de crédito', 'debit_card': 'Cartão de débito'} %}
 
-{# ── HERO ── #}
-<div class="wh" data-reveal>
-  <div class="wh__info">
-    <div class="wh__badge">
-      <i data-lucide="wallet" width="12" height="12"></i>
-      Carteira PulseSMM
+<section class="fin" data-reveal>
+
+  {# ── Saldo ── #}
+  <div class="fin-hero">
+    <div class="fin-hero__info">
+      <div class="fin-hero__label">
+        <i data-lucide="wallet" width="14" height="14" aria-hidden="true"></i>
+        Saldo disponível
+      </div>
+      <div class="fin-hero__amount">R$&thinsp;{{ wallet ? (wallet.balanceCents / 100)|number_format(2, ',', '.') : '0,00' }}</div>
     </div>
-    <div class="wh__label">
-      <i data-lucide="circle-dollar-sign" width="14" height="14"></i>
-      Saldo disponível
+    <div class="fin-hero__actions">
+      <a href="{{ path('app_wallet_deposit') }}" class="fin-btn fin-btn--solid">
+        <i data-lucide="plus" width="16" height="16" aria-hidden="true"></i>
+        Adicionar saldo
+      </a>
+      <a href="{{ path('app_transaction_index') }}" class="fin-btn fin-btn--ghost">
+        <i data-lucide="receipt" width="16" height="16" aria-hidden="true"></i>
+        Ver extrato
+      </a>
     </div>
-    <div class="wh__amount">
-      R$&thinsp;{{ wallet ? (wallet.balanceCents / 100)|number_format(2, ',', '.') : '0,00' }}
+  </div>
+
+  {# ── Pagamento pendente ── #}
+  {% if pendingPayments|length > 0 %}
+    {% set firstPending = pendingPayments|first %}
+    <div class="fin-alert" role="status">
+      <i data-lucide="clock" width="18" height="18" aria-hidden="true"></i>
+      <span>
+        Você tem {{ pendingPayments|length }} pagamento{{ pendingPayments|length != 1 ? 's' : '' }} aguardando confirmação.
+        O saldo entra assim que o pagamento for aprovado.
+      </span>
+      {% if firstPending.method == 'pix' %}
+        <a class="fin-alert__link" href="{{ path('app_wallet_pix_pending', {id: firstPending.id}) }}">Abrir Pix pendente →</a>
+      {% endif %}
     </div>
+  {% endif %}
+
+  {# ── Depósitos recentes ── #}
+  <div class="fin-card">
+    <div class="fin-card__head">
+      <h2>Depósitos recentes</h2>
+      <a href="{{ path('app_transaction_index') }}" class="fin-card__link">Ver extrato completo →</a>
+    </div>
+
+    {% if transactions|length > 0 %}
+      <div class="fin-table-wrap">
+        <table class="fin-table">
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Método</th>
+              <th>Status</th>
+              <th class="fin-num">Valor</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for tx in transactions %}
+              <tr>
+                <td class="fin-date">
+                  {{ tx.createdAt|date('d/m/Y', tz) }}
+                  <small>{{ tx.createdAt|date('H:i', tz) }}</small>
+                </td>
+
+                <td>
+                  {{ methodLabels[tx.method] ?? (tx.method ?? '—') }}
+                  {% if tx.type == 'expense' %}<span class="fin-tag">Gasto</span>
+                  {% elseif tx.type == 'refund' %}<span class="fin-tag">Reembolso</span>{% endif %}
+                </td>
+
+                <td>
+                  {% if tx.status == 'approved' %}
+                    <span class="fin-badge fin-badge--ok"><i data-lucide="check" width="11" height="11" aria-hidden="true"></i> Aprovado</span>
+                  {% elseif tx.status == 'pending' and tx.method == 'pix' %}
+                    <a href="{{ path('app_wallet_pix_pending', {id: tx.id}) }}" class="fin-badge fin-badge--warn" title="Ver QR Code Pix">
+                      <i data-lucide="qr-code" width="11" height="11" aria-hidden="true"></i> Pendente
+                    </a>
+                  {% elseif tx.status == 'pending' %}
+                    <span class="fin-badge fin-badge--warn"><i data-lucide="clock" width="11" height="11" aria-hidden="true"></i> Pendente</span>
+                  {% elseif tx.status == 'cancelled' %}
+                    <span class="fin-badge fin-badge--muted"><i data-lucide="ban" width="11" height="11" aria-hidden="true"></i> Cancelado</span>
+                  {% elseif tx.status == 'failed' %}
+                    <span class="fin-badge fin-badge--err"><i data-lucide="x" width="11" height="11" aria-hidden="true"></i> Falhou</span>
+                  {% elseif tx.status == 'refunded' %}
+                    <span class="fin-badge fin-badge--info"><i data-lucide="rotate-ccw" width="11" height="11" aria-hidden="true"></i> Estornado</span>
+                  {% else %}
+                    <span class="fin-badge fin-badge--muted">{{ tx.status }}</span>
+                  {% endif %}
+                </td>
+
+                <td class="fin-num">
+                  {% if tx.type == 'expense' %}
+                    <span class="fin-amount fin-amount--out">−R$&thinsp;{{ (tx.amountCents / 100)|number_format(2, ',', '.') }}</span>
+                  {% elseif tx.status == 'approved' %}
+                    <span class="fin-amount fin-amount--in">+R$&thinsp;{{ (tx.amountCents / 100)|number_format(2, ',', '.') }}</span>
+                  {% elseif tx.status == 'pending' %}
+                    <span class="fin-amount fin-amount--pending">R$&thinsp;{{ (tx.amountCents / 100)|number_format(2, ',', '.') }}</span>
+                  {% else %}
+                    <span class="fin-amount fin-amount--neutral">R$&thinsp;{{ (tx.amountCents / 100)|number_format(2, ',', '.') }}</span>
+                  {% endif %}
+                </td>
+
+                <td>
+                  {% set refundRequest = refundRequestsByPaymentId[tx.id] ?? null %}
+                  {% if refundRequest %}
+                    <span class="fin-badge fin-badge--warn">Estorno: {{ refundRequest.status|capitalize }}</span>
+                  {% elseif tx.id in asaasRefundEligiblePaymentIds %}
+                    <details class="fin-refund">
+                      <summary>Solicitar estorno</summary>
+                      <form method="post" action="{{ path('app_wallet_refund_request', {id: tx.id}) }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('wallet_refund_' ~ tx.id) }}">
+                        <input name="reason" maxlength="2000" required placeholder="Motivo do pedido" aria-label="Motivo da solicitação de estorno">
+                        <button type="submit">Enviar para análise</button>
+                      </form>
+                    </details>
+                  {% else %}
+                    <span class="fin-muted" aria-hidden="true">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="fin-empty">
+        <i data-lucide="credit-card" width="40" height="40" aria-hidden="true"></i>
+        <h3>Nenhum depósito ainda</h3>
+        <p>Adicione saldo para começar a fazer pedidos. Pix cai em poucos minutos.</p>
+        <a href="{{ path('app_wallet_deposit') }}" class="fin-btn fin-btn--solid" style="background:#01696f;color:#fff">Adicionar saldo</a>
+      </div>
+    {% endif %}
   </div>
-  <div class="wh__actions">
-    <a href="{{ path('app_wallet_deposit') }}" class="wh__btn-solid">
-      <i data-lucide="plus" width="16" height="16"></i>
-      Adicionar saldo
-    </a>
-    <a href="{{ path('app_transaction_index') }}" class="wh__btn-ghost">
-      <i data-lucide="clock" width="16" height="16"></i>
-      Histórico
-    </a>
-  </div>
-</div>
-
-{# ── KPIs ── #}
-{# Total depositado: soma apenas depósitos aprovados (gastos e reembolsos ficam de fora) #}
-{% set total_dep = 0 %}
-{% for tx in transactions %}
-  {% if tx.status == 'approved' and tx.type == 'deposit' %}{% set total_dep = total_dep + tx.amountCents %}{% endif %}
-{% endfor %}
-
-<div class="wkpis" data-reveal>
-  <div class="wkpi">
-    <div class="wkpi__icon wkpi__icon--teal"><i data-lucide="trending-up" width="18" height="18"></i></div>
-    <div class="wkpi__label">Total depositado</div>
-    <div class="wkpi__val">R$&thinsp;{{ (total_dep / 100)|number_format(2, ',', '.') }}</div>
-  </div>
-  <div class="wkpi">
-    <div class="wkpi__icon wkpi__icon--blue"><i data-lucide="layers" width="18" height="18"></i></div>
-    <div class="wkpi__label">Transações</div>
-    <div class="wkpi__val">{{ transactions|length }}</div>
-  </div>
-  <div class="wkpi">
-    <div class="wkpi__icon wkpi__icon--gold"><i data-lucide="clock" width="18" height="18"></i></div>
-    <div class="wkpi__label">Pendentes</div>
-    <div class="wkpi__val">{{ transactions|filter(t => t.status == 'pending')|length }}</div>
-  </div>
-  <div class="wkpi">
-    <div class="wkpi__icon wkpi__icon--green"><i data-lucide="check-circle" width="18" height="18"></i></div>
-    <div class="wkpi__label">Aprovadas</div>
-    <div class="wkpi__val wkpi__val--green">{{ transactions|filter(t => t.status == 'approved')|length }}</div>
-  </div>
-</div>
-
-{# ── EXTRATO ── #}
-<div class="wtcard" data-reveal>
-  <div class="wtcard__head">
-    <h2>Extrato</h2>
-    <span class="wtcard__badge">
-      <i data-lucide="receipt" width="12" height="12"></i>
-      {{ transactions|length }} registro{{ transactions|length != 1 ? 's' : '' }}
-    </span>
-  </div>
-  <div class="wtcard__wrap">
-    <table class="wt">
-      <thead>
-        <tr>
-          <th class="col-date">Data (BRT)</th>
-          <th class="col-type">Tipo</th>
-          <th class="col-method">Método</th>
-          <th class="col-status">Status</th>
-          <th class="col-val">Valor</th>
-          <th>Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for tx in transactions %}
-        <tr class="{{ tx.status == 'pending' ? 'row--pending' : '' }}">
-
-          {# Data convertida para o fuso do usuário (padrao America/Sao_Paulo = UTC-3) #}
-          <td class="col-date">
-            <div class="td-date-main">{{ tx.createdAt|date('d/m/Y', tz) }}</div>
-            <div class="td-date-sub">{{ tx.createdAt|date('H:i', tz) }}</div>
-          </td>
-
-          {# Tipo: deposit / expense / refund #}
-          <td class="col-type">
-            {% if tx.type == 'deposit' %}
-              <span class="bt bt--deposit"><i data-lucide="arrow-down-circle" width="11" height="11"></i> Depósito</span>
-            {% elseif tx.type == 'expense' %}
-              <span class="bt bt--expense"><i data-lucide="arrow-up-circle" width="11" height="11"></i> Gasto</span>
-            {% elseif tx.type == 'refund' %}
-              <span class="bt bt--refund"><i data-lucide="rotate-ccw" width="11" height="11"></i> Reembolso</span>
-            {% else %}
-              <span class="bt bt--deposit">{{ tx.type }}</span>
-            {% endif %}
-          </td>
-
-          {# Método #}
-          <td class="col-method">
-            {% if tx.method == 'pix' %}
-              <span class="td-method">PIX</span>
-            {% elseif tx.method == 'credit_card' %}
-              <span class="td-method">Cartão Créd.</span>
-            {% elseif tx.method == 'debit_card' %}
-              <span class="td-method">Cartão Déb.</span>
-            {% else %}
-              <span class="td-method">{{ tx.method ?? '—' }}</span>
-            {% endif %}
-          </td>
-
-          {# Status #}
-          <td class="col-status">
-            {% if tx.status == 'approved' %}
-              <span class="bs bs--ok"><i data-lucide="check" width="11" height="11"></i> Aprovado</span>
-            {% elseif tx.status == 'pending' and tx.method == 'pix' %}
-              <a href="{{ path('app_wallet_pix_pending', {id: tx.id}) }}"
-                 class="bs bs--pend" title="Ver QR Code Pix">
-                <i data-lucide="qr-code" width="11" height="11"></i> Pendente
-              </a>
-            {% elseif tx.status == 'pending' %}
-              <span class="bs bs--pend"><i data-lucide="clock" width="11" height="11"></i> Pendente</span>
-            {% elseif tx.status == 'cancelled' or tx.status == 'failed' %}
-              <span class="bs bs--cancel"><i data-lucide="x" width="11" height="11"></i>
-                {{ tx.status == 'cancelled' ? 'Cancelado' : 'Falhou' }}
-              </span>
-            {% else %}
-              <span class="bs bs--pend">{{ tx.status }}</span>
-            {% endif %}
-          </td>
-
-          {# Valor: verde=crédito (deposit/refund), vermelho=débito (expense) #}
-          <td class="col-val">
-            {% if tx.type == 'expense' %}
-              <span class="td-val td-val--debit">−R$&thinsp;{{ (tx.amountCents / 100)|number_format(2, ',', '.') }}</span>
-            {% else %}
-              <span class="td-val {{ tx.status == 'approved' ? 'td-val--credit' : '' }}">+R$&thinsp;{{ (tx.amountCents / 100)|number_format(2, ',', '.') }}</span>
-            {% endif %}
-          </td>
-
-          <td>
-            {% set refundRequest = refundRequestsByPaymentId[tx.id] ?? null %}
-            {% if refundRequest %}
-              <span class="bs bs--pend">Estorno: {{ refundRequest.status|capitalize }}</span>
-            {% elseif tx.id in asaasRefundEligiblePaymentIds %}
-              <form method="post" action="{{ path('app_wallet_refund_request', {id: tx.id}) }}" style="display:grid;gap:6px;min-width:180px">
-                <input type="hidden" name="_token" value="{{ csrf_token('wallet_refund_' ~ tx.id) }}">
-                <input name="reason" maxlength="2000" required placeholder="Motivo do pedido" aria-label="Motivo da solicitação de estorno"
-                       style="width:100%;padding:7px;border:1px solid rgba(255,255,255,.12);border-radius:7px;background:var(--surface-2,#fff);color:inherit">
-                <button type="submit" class="bs bs--pend">Solicitar análise</button>
-              </form>
-            {% else %}
-              <span aria-hidden="true">—</span>
-            {% endif %}
-          </td>
-
-        </tr>
-      {% else %}
-        <tr><td colspan="6">
-          <div class="wempty">
-            <i data-lucide="credit-card" width="42" height="42"></i>
-            <h3>Nenhuma transação ainda</h3>
-            <p>Faça seu primeiro depósito para ver o extrato aqui.</p>
-            <a href="{{ path('app_wallet_deposit') }}" class="btn btn--ghost btn--sm">Fazer primeiro depósito</a>
-          </div>
-        </td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
 
 </section>
 {% endblock %}

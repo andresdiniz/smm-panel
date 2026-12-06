@@ -73,6 +73,10 @@ class WalletTransactionRepository extends ServiceEntityRepository
     /**
      * Returns a bounded, unified page of wallet, payment, and order activity.
      *
+     * Depósitos aprovados ficam de fora do ramo de payments: o crédito correspondente
+     * já aparece como wallet_transaction (com saldo após). Assim cada depósito
+     * aprovado surge uma única vez no extrato.
+     *
      * @return list<array{date: string, type: string, subtype: string, description: string, amountCents: int, balanceCents: int|null, method: string|null, sourceId: int}>
      */
     public function findUnifiedFeed(int $userId, int $offset, int $limit): array
@@ -119,6 +123,7 @@ class WalletTransactionRepository extends ServiceEntityRepository
                         p.id AS source_id
                     FROM payments p
                     WHERE p.user_id = :payment_user_id
+                      AND p.status <> 'approved'
                     ORDER BY p.created_at DESC, p.id DESC
                     LIMIT :payment_candidate_limit
                     )
