@@ -1,6 +1,6 @@
 {
-  "name": "SMM Panel",
-  "short_name": "SMM Panel",
+  "name": "Pulse SMM",
+  "short_name": "Pulse SMM",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

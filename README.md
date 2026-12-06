@@ -1,4 +1,4 @@
-# SMM Panel
+# Pulse SMM
 
 > Plataforma completa de Social Media Marketing construída com **PHP 8.5.12+ + Symfony 8**.
 > Pedidos SMM, carteira, pagamentos (Pix/Cartão), CRM, afiliados e blog — tudo em uma stack.

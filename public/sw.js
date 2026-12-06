@@ -59,7 +59,7 @@ self.addEventListener('push', event => {
     return;
   }
 
-  const title = typeof payload.title === 'string' ? payload.title : 'SMM Panel';
+  const title = typeof payload.title === 'string' ? payload.title : 'Pulse SMM';
   const body = typeof payload.body === 'string' ? payload.body : '';
   const tag = typeof payload.category === 'string' ? 'smm-panel-' + payload.category : 'smm-panel';
   const notificationUrl = new URL(typeof payload.url === 'string' ? payload.url : '/', self.location.origin);

@@ -11,7 +11,7 @@ final class Version20260606000001 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Schema inicial completo do SMM Panel';
+        return 'Schema inicial completo do Pulse SMM';
     }
 
     public function up(Schema $schema): void

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Blog{% endblock %} — SMM Panel</title>
+    <title>{% block title %}Blog{% endblock %} — Pulse SMM</title>
     <meta name="description" content="{% block meta_description %}Dicas, tutoriais e novidades sobre SMM e marketing digital.{% endblock %}">
     {% set currentRoute = app.request.attributes.get('_route')|default('') %}
     {% set noIndexBlogPage = currentRoute == 'blog_search' %}
@@ -395,7 +395,7 @@
 {% block body %}{% endblock %}
 
 <footer class="b-footer">
-    © {{ 'now'|date('Y') }} SMM Panel — Todos os direitos reservados
+    © {{ 'now'|date('Y') }} Pulse SMM — Todos os direitos reservados
     &nbsp;·&nbsp; <a href="{{ path('blog_index') }}">Blog</a>
     {% if google_tag_manager_id starts with 'GTM-' or clarity_project_id is not empty %}
         &nbsp;·&nbsp; <button class="cookie-preferences-link" type="button" data-cookie-preferences>Preferências de cookies</button>

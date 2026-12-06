@@ -1,6 +1,6 @@
 # PulseSMM
 
-> PulseSMM é uma plataforma SMM Panel brasileira para compra e gestão de serviços de marketing digital (seguidores, curtidas, visualizações, etc.) com automação, integração de gateways de pagamento e painel de afiliados.
+> PulseSMM é uma plataforma Pulse SMM brasileira para compra e gestão de serviços de marketing digital (seguidores, curtidas, visualizações, etc.) com automação, integração de gateways de pagamento e painel de afiliados.
 
 PulseSMM permite que clientes criem pedidos de serviços de mídia social, acompanhem o progresso em tempo real, gerenciem carteira/saldo e participem do programa de afiliados. O site também publica um blog com dicas e tutoriais sobre SMM e marketing digital.
 

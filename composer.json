@@ -1,6 +1,6 @@
 {
     "name": "andresdiniz/smm-panel",
-    "description": "SMM Panel — PHP 8.5.12+ + Symfony 8",
+    "description": "Pulse SMM — PHP 8.5.12+ + Symfony 8",
     "type": "project",
     "license": "proprietary",
     "require": {
