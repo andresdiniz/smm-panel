@@ -45,6 +45,13 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $marketingConsentAt = null;
 
+    /** Telefone com DDD, somente dígitos (ex.: 31999990000). Informado ao adicionar saldo. */
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $phone = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $phoneUpdatedAt = null;
+
     #[ORM\Column]
     private \DateTimeImmutable $createdAt;
 
@@ -54,7 +61,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\OneToOne(mappedBy: 'user', cascade: ['persist', 'remove'])]
     private ?Wallet $wallet = null;
 
-    // ── Affiliate fields ────────────────────────────────────────────────────────────
+    // ── Affiliate fields ───────────────────────────────────────────────────────────────────────────────────────
 
     /** Código único do afiliado (ex: "ab3f9x") */
     #[ORM\Column(length: 16, unique: true, nullable: true)]
@@ -80,7 +87,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\OneToMany(mappedBy: 'affiliate', targetEntity: AffiliateCommission::class, cascade: ['remove'])]
     private Collection $affiliateCommissions;
 
-    // ──────────────────────────────────────────────────────────────────────
+    // ────────────────────────────────────────────────────────────────────────
 
     public function __construct()
     {
@@ -125,6 +132,19 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         return $this;
     }
     public function getMarketingConsentAt(): ?\DateTimeImmutable { return $this->marketingConsentAt; }
+    public function getPhone(): ?string { return $this->phone; }
+    public function setPhone(?string $phone): static
+    {
+        if ($this->phone === $phone) {
+            return $this;
+        }
+
+        $this->phone = $phone;
+        $this->phoneUpdatedAt = $phone !== null ? new \DateTimeImmutable() : null;
+
+        return $this;
+    }
+    public function getPhoneUpdatedAt(): ?\DateTimeImmutable { return $this->phoneUpdatedAt; }
     public function getName(): string { return $this->name; }
     public function setName(string $name): static { $this->name = $name; return $this; }
     public function getUserIdentifier(): string { return $this->email; }
@@ -138,7 +158,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getWallet(): ?Wallet { return $this->wallet; }
     public function setWallet(?Wallet $wallet): static { $this->wallet = $wallet; return $this; }
 
-    // ── Affiliate getters/setters ───────────────────────────────────────────────────────
+    // ── Affiliate getters/setters ───────────────────────────────────────────────────────────────────────────────
 
     public function getAffiliateCode(): ?string { return $this->affiliateCode; }
     public function setAffiliateCode(?string $code): static { $this->affiliateCode = $code; return $this; }
