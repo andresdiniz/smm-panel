@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
-use App\Repository\OrderRepository;
+use App\Finance\FinanceReport;
 use App\Repository\PaymentRepository;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -20,7 +20,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 final class DailyFinanceReportCommand extends Command
 {
     public function __construct(
-        private readonly OrderRepository   $orders,
+        private readonly FinanceReport     $finance,
         private readonly PaymentRepository $payments,
     ) {
         parent::__construct();
@@ -43,17 +43,17 @@ final class DailyFinanceReportCommand extends Command
         $from = $date->setTime(0, 0);
         $to   = $date->setTime(23, 59, 59);
 
-        $summary = $this->orders->financialSummary($from, $to);
+        $summary = $this->finance->totals($from, $from->modify('+1 day'));
         $fees    = $this->payments->feeReportByGateway($from, $to);
 
         $io->title('Relatório Financeiro — ' . $date->format('d/m/Y'));
         $io->table(
             ['Métrica', 'Valor'],
             [
-                ['Total de pedidos', $summary['total_orders'] ?? 0],
-                ['Receita bruta', 'R$ ' . number_format(($summary['total_revenue'] ?? 0) / 100, 2, ',', '.')],
-                ['Custo providers', 'R$ ' . number_format(($summary['total_cost'] ?? 0) / 100, 2, ',', '.')],
-                ['Lucro bruto', 'R$ ' . number_format(($summary['total_profit'] ?? 0) / 100, 2, ',', '.')],
+                ['Total de pedidos', $summary['total_orders']],
+                ['Ganhos brutos', 'R$ ' . number_format($summary['total_revenue'] / 100, 2, ',', '.')],
+                ['Custo providers', 'R$ ' . number_format($summary['total_cost'] / 100, 2, ',', '.')],
+                ['Ganhos líquidos', 'R$ ' . number_format($summary['total_profit'] / 100, 2, ',', '.')],
             ]
         );
 

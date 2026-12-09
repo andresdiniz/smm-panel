@@ -43,6 +43,14 @@ class Order
     #[ORM\Column(type: 'bigint')]
     private int $amountCents;
 
+    /** Custo do pedido no provedor (centavos de BRL), gravado na criação do pedido. */
+    #[ORM\Column(type: 'bigint', nullable: true)]
+    private ?int $providerCostCents = null;
+
+    /** true = custo estimado depois (pedidos anteriores ao registro de custo). */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $providerCostEstimated = false;
+
     #[ORM\Column]
     private int $quantity;
 
@@ -97,6 +105,10 @@ class Order
     public function setStatus(string $status): static { $this->status = $status; return $this; }
     public function getAmountCents(): int { return $this->amountCents; }
     public function setAmountCents(int $cents): static { $this->amountCents = $cents; return $this; }
+    public function getProviderCostCents(): ?int { return $this->providerCostCents; }
+    public function setProviderCostCents(?int $cents): static { $this->providerCostCents = $cents; return $this; }
+    public function isProviderCostEstimated(): bool { return $this->providerCostEstimated; }
+    public function setProviderCostEstimated(bool $estimated): static { $this->providerCostEstimated = $estimated; return $this; }
     public function getQuantity(): int { return $this->quantity; }
     public function setQuantity(int $qty): static { $this->quantity = $qty; return $this; }
     public function getTargetUrl(): string { return $this->targetUrl; }

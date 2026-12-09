@@ -1,0 +1,135 @@
+{% extends 'admin/layout.html.twig' %}
+
+{% block page_title %}Financeiro{% endblock %}
+
+{% macro brl(cents) %}R$ {{ (cents / 100)|number_format(2, ',', '.') }}{% endmacro %}
+
+{% block admin_content %}
+{% import _self as fmt %}
+<div style="padding: 24px; display: flex; flex-direction: column; gap: 20px;">
+
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+    <div>
+      <h1 style="font-size:1.1rem;font-weight:800;color:#f0f3ff">Financeiro</h1>
+      <p style="font-size:.76rem;color:#6b708a;margin-top:3px">
+        {{ from|date('d/m/Y') }} a {{ periodEnd|date('d/m/Y') }} · {{ totals.total_orders }} pedido(s)
+      </p>
+    </div>
+    <a href="{{ path('admin_dashboard') }}" style="font-size:.78rem;color:#6b708a;text-decoration:none">← Voltar</a>
+  </div>
+
+  {# FILTROS #}
+  <form method="GET" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:14px 18px">
+    <div style="display:flex;gap:5px;flex-wrap:wrap">
+      {% for key, label in periods %}
+        <a href="{{ path('admin_finance_index', {period: key}) }}"
+           style="padding:6px 13px;border-radius:7px;font-size:.75rem;font-weight:600;text-decoration:none;border:1px solid;
+                  {{ period == key ? 'background:rgba(1,134,141,.15);border-color:#01868d;color:#4eccd3' : 'border-color:rgba(255,255,255,.1);color:#6b708a' }}">
+          {{ label }}
+        </a>
+      {% endfor %}
+    </div>
+    <div style="display:flex;align-items:center;gap:7px;margin-left:auto">
+      <input type="date" name="from" value="{{ from|date('Y-m-d') }}" style="background:#161a24;border:1px solid rgba(255,255,255,.08);border-radius:7px;color:#dde1f0;padding:6px 9px;font-size:.78rem">
+      <span style="color:#6b708a;font-size:.78rem">até</span>
+      <input type="date" name="to" value="{{ periodEnd|date('Y-m-d') }}" style="background:#161a24;border:1px solid rgba(255,255,255,.08);border-radius:7px;color:#dde1f0;padding:6px 9px;font-size:.78rem">
+      <button type="submit" style="padding:7px 16px;border-radius:7px;background:#01868d;color:#fff;border:none;font-size:.8rem;font-weight:600;cursor:pointer">Filtrar</button>
+    </div>
+  </form>
+
+  {# AVISOS #}
+  {% if totals.without_cost > 0 %}
+    <div style="padding:10px 14px;border-radius:8px;font-size:.8rem;background:rgba(245,158,11,.1);color:#f59e0b;border:1px solid rgba(245,158,11,.25)">
+      {{ totals.without_cost }} pedido(s) sem custo registrado: o custo deles entra como R$ 0,00 e o lucro aparece maior que o real.
+    </div>
+  {% endif %}
+  {% if totals.estimated > 0 %}
+    <div style="padding:10px 14px;border-radius:8px;font-size:.8rem;background:rgba(139,92,246,.1);color:#a78bfa;border:1px solid rgba(139,92,246,.25)">
+      {{ totals.estimated }} pedido(s) com custo estimado (feitos antes do registro de custo): o valor usa o lucro % atual do serviço.
+    </div>
+  {% endif %}
+
+  {# CARTÕES #}
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px">
+    <div style="background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:18px">
+      <div style="font-size:.68rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#3e4259">Ganhos brutos</div>
+      <div style="font-size:1.5rem;font-weight:800;color:#dde1f0;margin-top:6px">{{ fmt.brl(totals.total_revenue) }}</div>
+      <div style="font-size:.72rem;color:#6b708a;margin-top:4px">Pedidos cobrados dos clientes</div>
+    </div>
+    <div style="background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:18px">
+      <div style="font-size:.68rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#3e4259">Custos (provedor)</div>
+      <div style="font-size:1.5rem;font-weight:800;color:#ef4444;margin-top:6px">{{ fmt.brl(totals.total_cost) }}</div>
+      <div style="font-size:.72rem;color:#6b708a;margin-top:4px">O que você paga aos provedores</div>
+    </div>
+    <div style="background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:18px">
+      <div style="font-size:.68rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#3e4259">Ganhos líquidos</div>
+      <div style="font-size:1.5rem;font-weight:800;color:{{ totals.total_profit >= 0 ? '#22c55e' : '#ef4444' }};margin-top:6px">{{ fmt.brl(totals.total_profit) }}</div>
+      <div style="font-size:.72rem;color:#6b708a;margin-top:4px">Bruto menos custos</div>
+    </div>
+    <div style="background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:18px">
+      <div style="font-size:.68rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#3e4259">Margem</div>
+      <div style="font-size:1.5rem;font-weight:800;color:#dde1f0;margin-top:6px">{{ margin is null ? '—' : margin|number_format(1, ',', '.') ~ '%' }}</div>
+      <div style="font-size:.72rem;color:#6b708a;margin-top:4px">Líquido ÷ bruto</div>
+    </div>
+  </div>
+
+  {# POR PROVEDOR #}
+  <div style="background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;overflow:hidden">
+    <div style="padding:12px 16px;font-size:.8rem;font-weight:700;color:#dde1f0;border-bottom:1px solid rgba(255,255,255,.06)">Por provedor</div>
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:.8rem">
+        <thead>
+          <tr>
+            {% for col in ['Provedor', 'Pedidos', 'Bruto', 'Custo', 'Líquido'] %}
+              <th style="background:#0d1016;color:#3e4259;font-weight:700;font-size:.68rem;letter-spacing:.05em;text-transform:uppercase;padding:9px 13px;text-align:left;border-bottom:1px solid rgba(255,255,255,.06)">{{ col }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in byProvider %}
+            <tr style="border-bottom:1px solid rgba(255,255,255,.04)">
+              <td style="padding:10px 13px;color:#dde1f0;font-weight:600">{{ row.provider }}</td>
+              <td style="padding:10px 13px;color:#9196b0">{{ row.orders }}</td>
+              <td style="padding:10px 13px;color:#dde1f0">{{ fmt.brl(row.revenue) }}</td>
+              <td style="padding:10px 13px;color:#ef4444">{{ fmt.brl(row.cost) }}</td>
+              <td style="padding:10px 13px;color:{{ row.profit >= 0 ? '#22c55e' : '#ef4444' }};font-weight:700">{{ fmt.brl(row.profit) }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" style="padding:28px;text-align:center;color:#6b708a">Nenhum pedido no período.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {# POR DIA #}
+  <div style="background:#0b0e14;border:1px solid rgba(255,255,255,.06);border-radius:10px;overflow:hidden">
+    <div style="padding:12px 16px;font-size:.8rem;font-weight:700;color:#dde1f0;border-bottom:1px solid rgba(255,255,255,.06)">Por dia</div>
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:.8rem">
+        <thead>
+          <tr>
+            {% for col in ['Dia', 'Pedidos', 'Bruto', 'Custo', 'Líquido'] %}
+              <th style="background:#0d1016;color:#3e4259;font-weight:700;font-size:.68rem;letter-spacing:.05em;text-transform:uppercase;padding:9px 13px;text-align:left;border-bottom:1px solid rgba(255,255,255,.06)">{{ col }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in byDay %}
+            <tr style="border-bottom:1px solid rgba(255,255,255,.04)">
+              <td style="padding:10px 13px;color:#dde1f0;font-weight:600">{{ row.day|date('d/m/Y') }}</td>
+              <td style="padding:10px 13px;color:#9196b0">{{ row.orders }}</td>
+              <td style="padding:10px 13px;color:#dde1f0">{{ fmt.brl(row.revenue) }}</td>
+              <td style="padding:10px 13px;color:#ef4444">{{ fmt.brl(row.cost) }}</td>
+              <td style="padding:10px 13px;color:{{ row.profit >= 0 ? '#22c55e' : '#ef4444' }};font-weight:700">{{ fmt.brl(row.profit) }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" style="padding:28px;text-align:center;color:#6b708a">Nenhum pedido no período.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
