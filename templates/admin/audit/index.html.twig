@@ -1,0 +1,77 @@
+{% extends 'admin/layout.html.twig' %}
+
+{% block page_title %}Auditoria{% endblock %}
+
+{% block admin_content %}
+<style>
+  .au-wrap { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .au-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  .au-title { font-size: 1.1rem; font-weight: 800; color: #f0f3ff; margin: 0; }
+  .au-sub { font-size: .76rem; color: #6b708a; margin-top: 3px; }
+  .au-search { display: flex; gap: 8px; }
+  .au-input { background: #161a24; border: 1px solid rgba(255,255,255,.08); border-radius: 7px; color: #dde1f0; padding: 7px 11px; font-size: .8rem; min-width: 240px; }
+  .au-btn { padding: 7px 16px; border-radius: 7px; background: #01868d; color: #fff; border: none; font-size: .8rem; font-weight: 600; cursor: pointer; }
+  .au-card { background: #0b0e14; border: 1px solid rgba(255,255,255,.06); border-radius: 10px; overflow: hidden; }
+  .au-scroll { overflow-x: auto; }
+  .au-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+  .au-table th { background: #0d1016; color: #3e4259; font-weight: 700; font-size: .66rem; letter-spacing: .05em; text-transform: uppercase; padding: 9px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.06); white-space: nowrap; }
+  .au-table td { padding: 9px 12px; color: #9196b0; border-bottom: 1px solid rgba(255,255,255,.04); vertical-align: top; }
+  .au-strong { color: #dde1f0; font-weight: 600; }
+  .au-mono { font-family: monospace; font-size: .72rem; word-break: break-all; }
+  .au-payload { max-width: 360px; color: #6b708a; }
+  .au-ok { color: #5aaa2a; font-weight: 700; }
+  .au-err { color: #cc4444; font-weight: 700; }
+  .au-empty { padding: 28px; text-align: center; color: #6b708a; }
+  .au-note { font-size: .72rem; color: #6b708a; line-height: 1.6; }
+</style>
+
+<div class="au-wrap">
+  <div class="au-head">
+    <div>
+      <h1 class="au-title">Auditoria do admin</h1>
+      <p class="au-sub">Ações de escrita feitas em /admin: quem, quando, de qual IP e quais campos foram enviados.</p>
+    </div>
+    <form method="get" class="au-search">
+      <input class="au-input" type="search" name="q" value="{{ search ?? '' }}" placeholder="Admin, rota, caminho ou dado">
+      <button class="au-btn" type="submit">Buscar</button>
+    </form>
+  </div>
+
+  <div class="au-card">
+    <div class="au-scroll">
+      <table class="au-table">
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Admin</th>
+            <th>Ação</th>
+            <th>Caminho</th>
+            <th>HTTP</th>
+            <th>IP</th>
+            <th>Dados enviados</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for log in pagination %}
+            <tr>
+              <td style="white-space:nowrap">{{ log.createdAt|date('d/m/Y H:i:s') }}</td>
+              <td class="au-strong">{{ log.adminEmail }}</td>
+              <td><span class="au-strong">{{ log.httpMethod }}</span><br><span class="au-mono">{{ log.route ?? '—' }}</span></td>
+              <td class="au-mono">{{ log.path }}</td>
+              <td class="{{ log.statusCode < 400 ? 'au-ok' : 'au-err' }}">{{ log.statusCode }}</td>
+              <td class="au-mono">{{ log.ip ?? '—' }}</td>
+              <td class="au-mono au-payload">{{ log.payload ?? '—' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7" class="au-empty">Nenhuma ação registrada.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="au-note">O código HTTP 3xx indica redirecionamento depois de processar o formulário; ele não diz se a validação aceitou a mudança. A mensagem de sucesso ou erro aparece só na tela. Senhas e tokens não são gravados.</p>
+
+  {{ knp_pagination_render(pagination) }}
+</div>
+{% endblock %}

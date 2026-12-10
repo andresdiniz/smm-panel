@@ -51,6 +51,10 @@ class Order
     #[ORM\Column(options: ['default' => false])]
     private bool $providerCostEstimated = false;
 
+    /** Valor já devolvido à carteira pela parte não entregue de um pedido parcial (nulo = nada devolvido). */
+    #[ORM\Column(type: 'bigint', nullable: true)]
+    private ?int $partialRefundCents = null;
+
     #[ORM\Column]
     private int $quantity;
 
@@ -109,6 +113,8 @@ class Order
     public function setProviderCostCents(?int $cents): static { $this->providerCostCents = $cents; return $this; }
     public function isProviderCostEstimated(): bool { return $this->providerCostEstimated; }
     public function setProviderCostEstimated(bool $estimated): static { $this->providerCostEstimated = $estimated; return $this; }
+    public function getPartialRefundCents(): ?int { return $this->partialRefundCents; }
+    public function setPartialRefundCents(?int $cents): static { $this->partialRefundCents = $cents; return $this; }
     public function getQuantity(): int { return $this->quantity; }
     public function setQuantity(int $qty): static { $this->quantity = $qty; return $this; }
     public function getTargetUrl(): string { return $this->targetUrl; }

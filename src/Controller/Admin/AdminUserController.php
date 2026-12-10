@@ -60,6 +60,12 @@ class AdminUserController extends AbstractController
     public function new(Request $request): Response
     {
         if ($request->isMethod('POST')) {
+            $token = $request->request->get('_token');
+            if (!is_string($token) || !$this->isCsrfTokenValid('new_user', $token)) {
+                $this->addFlash('error', 'Sessão expirada. Recarregue a página e tente novamente.');
+                return $this->render('admin/user/new.html.twig');
+            }
+
             $name          = trim((string) $request->request->get('name', ''));
             $email         = strtolower(trim((string) $request->request->get('email', '')));
             $plainPassword = (string) $request->request->get('password', '');

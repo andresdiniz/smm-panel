@@ -188,13 +188,95 @@ class AdminOrderController extends AbstractController
     }
 
     /**
+     * Cancela o pedido e devolve o valor integral à carteira do cliente.
+     */
+    #[Route('/{id}/cancel', name: 'cancel', methods: ['POST'])]
+    public function cancel(Order $order, Request $request): Response
+    {
+        $token = $request->request->get('_token');
+        if (!is_string($token) || !$this->isCsrfTokenValid('cancel_order_'.$order->getId(), $token)) {
+            return $this->showError($order, 'Sessão expirada. Recarregue a página e tente novamente.');
+        }
+
+        if (!in_array($order->getStatus(), self::CANCELLABLE, true)) {
+            return $this->showError($order, 'Só é possível cancelar pedidos pendentes, em processamento ou em andamento.');
+        }
+
+        $amount = $order->getAmountCents();
+        try {
+            $done = $this->cancellation->cancelAndRefund($order->getId(), 'Cancelado pelo administrador', 'admin');
+        } catch (\DomainException $e) {
+            return $this->showError($order, $e->getMessage());
+        }
+        if (!$done) {
+            return $this->showError($order, 'O pedido mudou de status. Recarregue a página.');
+        }
+
+        $this->logger->info('Pedido cancelado pelo administrador com reembolso.', [
+            'order_id' => $order->getId(),
+            'admin' => $this->getUser()?->getUserIdentifier(),
+            'refund_cents' => $amount,
+        ]);
+
+        $this->browserPush->notifyUser(
+            $order->getUser()->getId(),
+            'order',
+            'Pedido cancelado',
+            sprintf('O pedido #%d foi cancelado e o valor voltou para a sua carteira.', $order->getId()),
+            '/order/'.$order->getId(),
+        );
+
+        $this->addFlash('success', sprintf(
+            'Pedido #%d cancelado. R$ %s devolvidos à carteira do cliente.',
+            $order->getId(),
+            number_format($amount / 100, 2, ',', '.'),
+        ));
+
+        return $this->redirectToRoute('admin_order_show', ['id' => $order->getId()]);
+    }
+
+    /**
+     * Devolve à carteira só a parte não entregue de um pedido parcial (uma vez por pedido).
+     */
+    #[Route('/{id}/refund-partial', name: 'refund_partial', methods: ['POST'])]
+    public function refundPartial(Order $order, Request $request): Response
+    {
+        $token = $request->request->get('_token');
+        if (!is_string($token) || !$this->isCsrfTokenValid('refund_partial_'.$order->getId(), $token)) {
+            return $this->showError($order, 'Sessão expirada. Recarregue a página e tente novamente.');
+        }
+
+        try {
+            $cents = $this->cancellation->refundUndelivered($order->getId(), 'admin');
+        } catch (\DomainException $e) {
+            return $this->showError($order, $e->getMessage());
+        }
+
+        $this->logger->info('Parte não entregue devolvida pelo administrador.', [
+            'order_id' => $order->getId(),
+            'admin' => $this->getUser()?->getUserIdentifier(),
+            'refund_cents' => $cents,
+            'remains' => $order->getRemains(),
+            'quantity' => $order->getQuantity(),
+        ]);
+
+        $this->addFlash('success', sprintf(
+            'Parte não entregue do pedido #%d devolvida: R$ %s.',
+            $order->getId(),
+            number_format($cents / 100, 2, ',', '.'),
+        ));
+
+        return $this->redirectToRoute('admin_order_show', ['id' => $order->getId()]);
+    }
+
+    /**
      * Pedidos não são excluídos: a linha é a base do relatório financeiro e da carteira.
-     * Para encerrar um pedido, use Editar > Cancelado (devolve o saldo).
+     * Para encerrar um pedido, use Cancelar e reembolsar.
      */
     #[Route('/{id}/delete', name: 'delete', methods: ['POST'])]
     public function delete(Order $order): Response
     {
-        $this->addFlash('error', 'Pedidos não são excluídos para preservar o histórico financeiro. Para encerrar o pedido e devolver o saldo, use Editar e escolha o status Cancelado.');
+        $this->addFlash('error', 'Pedidos não são excluídos para preservar o histórico financeiro. Para encerrar o pedido e devolver o saldo, use Cancelar e reembolsar.');
 
         return $this->redirectToRoute('admin_order_show', ['id' => $order->getId()]);
     }
@@ -204,5 +286,12 @@ class AdminOrderController extends AbstractController
         $this->addFlash('error', $message);
 
         return $this->redirectToRoute('admin_order_edit', ['id' => $order->getId()]);
+    }
+
+    private function showError(Order $order, string $message): RedirectResponse
+    {
+        $this->addFlash('error', $message);
+
+        return $this->redirectToRoute('admin_order_show', ['id' => $order->getId()]);
     }
 }
