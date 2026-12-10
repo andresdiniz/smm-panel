@@ -356,6 +356,29 @@ final class AsaasGateway extends AbstractGateway implements PaymentGatewayInterf
         return $map[$remote] ?? Payment::STATUS_PENDING;
     }
 
+    /**
+     * Extrato real da conta Asaas (GET /financialTransactions), paginado.
+     * Cada lançamento traz id, type, value (com sinal), balance, date, description e,
+     * quando existir, paymentId. Datas no formato Y-m-d; limit máximo de 100.
+     *
+     * @return array<string, mixed> resposta do Asaas (object, hasMore, totalCount, limit, offset, data)
+     */
+    public function fetchFinancialTransactions(
+        \DateTimeImmutable $start,
+        \DateTimeImmutable $finish,
+        int $offset = 0,
+        int $limit = 100,
+    ): array {
+        return $this->requestJson('GET', '/financialTransactions', [
+            'query' => [
+                'startDate'  => $start->format('Y-m-d'),
+                'finishDate' => $finish->format('Y-m-d'),
+                'offset'     => max(0, $offset),
+                'limit'      => min(100, max(1, $limit)),
+            ],
+        ]);
+    }
+
     private function findWebhookPaymentOrGhost(string $chargeId, string $event): Payment
     {
         return $this->em->getRepository(Payment::class)->findOneBy(['externalId' => $chargeId])
