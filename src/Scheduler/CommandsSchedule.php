@@ -49,6 +49,14 @@ final class CommandsSchedule implements ScheduleProviderInterface
             ))
             // Limites dos servicos nos providers: enfileira SyncServicesMessage em orders_low.
             ->add(RecurringMessage::every('30 minutes', new RunCommandMessage('smm:services:sync-async --no-interaction')))
+            // Extrato real do Asaas (recebimentos, tarifas, SMS): reimporta os ultimos 3 dias a cada hora.
+            // E idempotente (lancamentos ja importados sao ignorados). O backfill inicial e manual:
+            //   php bin/console app:asaas:sync-ledger --days=60
+            // throwOnFailure=false: uma falha da API do Asaas nao deve gerar retries do Messenger.
+            ->add(RecurringMessage::every(
+                '1 hour',
+                new RunCommandMessage('app:asaas:sync-ledger --days=3 --no-interaction', throwOnFailure: false),
+            ))
             // Cotacoes e recalculo do preco de TODOS os servicos, 06:00 de Sao Paulo (antes do relatorio das 07:00).
             // throwOnFailure=false: falhas parciais por servico nao devem gerar retries do Messenger.
             ->add(RecurringMessage::cron(

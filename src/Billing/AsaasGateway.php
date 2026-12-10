@@ -422,11 +422,14 @@ final class AsaasGateway extends AbstractGateway implements PaymentGatewayInterf
             $mobilePhone = substr($mobilePhone, 2);
         }
 
+        // notificationDisabled: o Asaas cobra tarifa por SMS, WhatsApp e voz de cobrança.
+        // O QR Code e o status já aparecem no próprio painel, então nenhuma notificação é necessária.
         $payload = [
-            'name'              => $user->getName(),
-            'email'             => $user->getEmail(),
-            'externalReference' => (string) $user->getId(),
-            'cpfCnpj'           => $cpf,
+            'name'                 => $user->getName(),
+            'email'                => $user->getEmail(),
+            'externalReference'    => (string) $user->getId(),
+            'cpfCnpj'              => $cpf,
+            'notificationDisabled' => true,
         ];
 
         if ($mobilePhone !== '') {
@@ -436,8 +439,13 @@ final class AsaasGateway extends AbstractGateway implements PaymentGatewayInterf
         $customers = $this->requestJson('GET', '/customers', [
             'query' => ['externalReference' => (string) $user->getId()],
         ]);
-        if (is_string($customers['data'][0]['id'] ?? null)) {
-            return $customers['data'][0]['id'];
+        $existing = $customers['data'][0] ?? null;
+        if (is_array($existing) && is_string($existing['id'] ?? null)) {
+            if (($existing['notificationDisabled'] ?? true) === false) {
+                $this->disableCustomerNotifications($existing['id']);
+            }
+
+            return $existing['id'];
         }
 
         $customer = $this->requestJson('POST', '/customers', ['json' => $payload]);
@@ -449,6 +457,21 @@ final class AsaasGateway extends AbstractGateway implements PaymentGatewayInterf
         }
 
         return $customer['id'];
+    }
+
+    /**
+     * Melhor esforço: desliga as notificações pagas de um cliente já existente.
+     * Uma falha aqui nunca deve impedir o depósito.
+     */
+    private function disableCustomerNotifications(string $customerId): void
+    {
+        try {
+            $this->requestJson('PUT', '/customers/'.rawurlencode($customerId), [
+                'json' => ['notificationDisabled' => true],
+            ]);
+        } catch (GatewayException) {
+            // ignorado de propósito
+        }
     }
 
     private function fetchPixQrWithRetry(string $paymentId, int $maxAttempts = 3): array

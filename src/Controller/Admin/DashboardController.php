@@ -64,6 +64,7 @@ class DashboardController extends AbstractController
             'feesCents'         => $real ? $ledger['fees'] : $estimated['fees'],
             'feesAreReal'       => $real,
             'feesByType'        => $ledger['fees_by_type'],
+            'feeLabels'         => AsaasLedgerReport::LABELS,
             'statusCounts'      => $this->orderRepo->countAllByStatus(),
             'credentials'       => $this->credRepo->findAll(),
             'recentOrders'      => $this->orderRepo->findRecent(10),

@@ -159,6 +159,14 @@
 .fin__bar-fill--red   { background: #e06060; }
 .fin__bar-fill--gold  { background: #e8b430; }
 
+/* ═══ Custo Asaas por tipo ═══════════════════════════════════ */
+.fee-card { margin-top: 10px; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r); padding: 16px 18px; }
+.fee-card__title { font-size: .75rem; font-weight: 800; color: var(--text-bright); margin-bottom: 10px; }
+.fee-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 28px; }
+@media(max-width:700px) { .fee-list { grid-template-columns: 1fr; } }
+.fee-list li { display: flex; justify-content: space-between; gap: 12px; font-size: .78rem; color: var(--text-dim); padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+.fee-list strong { color: #e8b430; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* ═══ Status bar ═══════════════════════════════════════════════ */
 .status-bar-card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
 .status-seg-wrap { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; }
@@ -332,7 +340,7 @@ a.ord-link:hover { color: #4eccd3; }
         <div class="fin__body">
           <div class="fin__label">Entradas (depósitos)</div>
           <div class="fin__value fin__value--green">R$&nbsp;{{ (depositsCents/100)|number_format(2,',','.') }}</div>
-          <div class="fin__hint">{{ depositsCount }} {{ depositsCount == 1 ? 'depósito aprovado' : 'depósitos aprovados' }}</div>
+          <div class="fin__hint">{{ depositsCount }} {{ depositsCount == 1 ? 'depósito aprovado' : 'depósitos aprovados' }} · {{ feesAreReal ? 'extrato real do Asaas' : 'pagamentos aprovados no painel' }}</div>
         </div>
       </div>
       <div class="fin__bar-track"><div class="fin__bar-fill fin__bar-fill--green" style="width:{{ (depositsCents/maxFin*100)|round }}%"></div></div>
@@ -353,11 +361,23 @@ a.ord-link:hover { color: #4eccd3; }
         <div class="fin__body">
           <div class="fin__label">Taxas (gateways)</div>
           <div class="fin__value fin__value--gold">R$&nbsp;{{ (feesCents/100)|number_format(2,',','.') }}</div>
+          <div class="fin__hint">{{ feesAreReal ? 'Custo real da conta Asaas (taxas, SMS e outras tarifas)' : 'Estimativa: rode app:asaas:sync-ledger para o valor real' }}</div>
         </div>
       </div>
       <div class="fin__bar-track"><div class="fin__bar-fill fin__bar-fill--gold" style="width:{{ (feesCents/maxFin*100)|round }}%"></div></div>
     </div>
   </div>
+
+  {% if feesAreReal and feesByType|length > 0 %}
+  <div class="fee-card">
+    <div class="fee-card__title">Custo da conta Asaas por tipo — extrato real, últimos 30 dias</div>
+    <ul class="fee-list">
+      {% for type, cents in feesByType %}
+        <li><span>{{ feeLabels[type] ?? type }}</span><strong>R$&nbsp;{{ (cents/100)|number_format(2,',','.') }}</strong></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
 
   {# ── Status breakdown ───────────────────────────────────────── #}
   <div class="d-sect">Distribuição de pedidos por status — todos os pedidos</div>
