@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller\Admin;
 
+use App\Billing\Ledger\AsaasLedgerReport;
 use App\Entity\Payment;
 use App\Finance\FinanceReport;
 use App\Repository\OrderRepository;
@@ -27,6 +28,7 @@ class DashboardController extends AbstractController
         private readonly ProviderCredentialRepository $credRepo,
         private readonly FinanceReport                $financeReport,
         private readonly EntityManagerInterface       $em,
+        private readonly AsaasLedgerReport            $ledgerReport,
     ) {}
 
     #[Route('', name: 'dashboard', methods: ['GET'])]
@@ -41,8 +43,11 @@ class DashboardController extends AbstractController
         $period = $this->financeReport->totals($windowStart, $tomorrow);
         $day    = $this->financeReport->totals($today, $tomorrow);
 
-        // Depósitos e taxas vêm dos pagamentos aprovados (data do pagamento).
-        $deposits = $this->approvedDeposits($windowStart, $tomorrow);
+        // Entradas e taxas: extrato real do Asaas quando já foi importado
+        // (app:asaas:sync-ledger); senão, os pagamentos aprovados com taxa estimada.
+        $ledger    = $this->ledgerReport->summary($windowStart, $tomorrow);
+        $estimated = $this->approvedDeposits($windowStart, $tomorrow);
+        $real      = $ledger['entries'] > 0;
 
         return $this->render('admin/dashboard.html.twig', [
             'usersCount'        => $this->userRepo->count([]),
@@ -54,9 +59,11 @@ class DashboardController extends AbstractController
             'expensesCents'     => $period['total_cost'],
             'netProfitCents'    => $period['total_profit'],
             'ordersWithoutCost' => $period['without_cost'],
-            'depositsCents'     => $deposits['gross'],
-            'depositsCount'     => $deposits['count'],
-            'feesCents'         => $deposits['fees'],
+            'depositsCents'     => $real ? $ledger['received'] : $estimated['gross'],
+            'depositsCount'     => $real ? $ledger['received_count'] : $estimated['count'],
+            'feesCents'         => $real ? $ledger['fees'] : $estimated['fees'],
+            'feesAreReal'       => $real,
+            'feesByType'        => $ledger['fees_by_type'],
             'statusCounts'      => $this->orderRepo->countAllByStatus(),
             'credentials'       => $this->credRepo->findAll(),
             'recentOrders'      => $this->orderRepo->findRecent(10),
