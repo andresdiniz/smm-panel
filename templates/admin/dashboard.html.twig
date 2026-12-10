@@ -3,7 +3,7 @@
 
 {% block admin_content %}
 <style>
-/* ═══ Reset & Base ═══════════════════════════════════════════ */
+/* ═══ Reset & Base ══════════════════════════════════════════════ */
 .dash *,
 .dash *::before,
 .dash *::after { box-sizing: border-box; }
@@ -124,7 +124,7 @@
 .kpi__delta--up   { color: #82c84e; }
 .kpi__delta--down { color: #e06060; }
 
-/* ═══ Section label ═════════════════════════════════════════ */
+/* ═══ Section label ═════════════════════════════════════════════ */
 .d-sect {
   display: flex; align-items: center; gap: 10px;
   font-size: 9.5px; font-weight: 700;
@@ -134,7 +134,7 @@
 }
 .d-sect::after { content:''; flex:1; height:1px; background: var(--card-border); }
 
-/* ═══ Financial cards ════════════════════════════════════════ */
+/* ═══ Financial cards ════════════════════════════════════════════ */
 .fin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media(max-width:800px) { .fin-grid { grid-template-columns: repeat(2,1fr); } }
 @media(max-width:500px) { .fin-grid { grid-template-columns: 1fr; } }
@@ -148,6 +148,7 @@
 .fin__ico--gold  { background: rgba(201,138,0,.16);  color: #e8b430; }
 .fin__body { display: flex; flex-direction: column; gap: 3px; }
 .fin__label { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.fin__hint { font-size: .6875rem; color: var(--muted); }
 .fin__value { font-size: 1.3rem; font-weight: 900; font-variant-numeric: tabular-nums; letter-spacing: -.03em; line-height: 1.1; color: var(--text-bright); }
 .fin__value--green { color: #82c84e; }
 .fin__value--red   { color: #e06060; }
@@ -158,7 +159,7 @@
 .fin__bar-fill--red   { background: #e06060; }
 .fin__bar-fill--gold  { background: #e8b430; }
 
-/* ═══ Status bar ═════════════════════════════════════════════ */
+/* ═══ Status bar ═══════════════════════════════════════════════ */
 .status-bar-card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
 .status-seg-wrap { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; }
 .status-seg { border-radius: 99px; transition: flex .6s ease; min-width: 0; }
@@ -172,7 +173,7 @@
 .status-leg-item { display: flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--text-dim); }
 .status-leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 
-/* ═══ Providers ══════════════════════════════════════════════ */
+/* ═══ Providers ════════════════════════════════════════════════ */
 .prov-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .prov { display: inline-flex; align-items: center; gap: 9px; background: var(--card); border: 1px solid var(--card-border); border-radius: 999px; padding: 7px 16px 7px 11px; transition: border-color .18s, box-shadow .18s; }
 .prov:hover { border-color: rgba(255,255,255,.18); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
@@ -184,7 +185,7 @@
 .prov__badge--smm     { background: rgba(1,134,141,.18);  color: #4eccd3; }
 .prov__badge--gateway { background: rgba(201,138,0,.18);  color: #e8b430; }
 
-/* ═══ Bottom grid ════════════════════════════════════════════ */
+/* ═══ Bottom grid ══════════════════════════════════════════════ */
 .bottom-grid { display: grid; grid-template-columns: 6fr 4fr; gap: 12px; align-items: start; }
 @media(max-width:960px) { .bottom-grid { grid-template-columns: 1fr; } }
 .tbl-card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--r); overflow: hidden; display: flex; flex-direction: column; }
@@ -223,7 +224,7 @@ a.ord-link { color: var(--muted); text-decoration: none; font-size: .75rem; font
 a.ord-link:hover { color: #4eccd3; }
 </style>
 
-{# ── Macros ─────────────────────────────────────────── #}
+{# ── Macros ─────────────────────────────────────────────── #}
 {% macro ico(d) %}<svg style="width:15px;height:15px;display:block;flex-shrink:0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ d|raw }}</svg>{% endmacro %}
 {% import _self as i %}
 
@@ -241,17 +242,17 @@ a.ord-link:hover { color: #4eccd3; }
   ['rgba(0,130,100,.22)','#3ec89e'],
 ] %}
 
-{% set st_total = ordersTotal > 0 ? ordersTotal : 1 %}
 {% set st_completed  = statusCounts.completed  ?? 0 %}
 {% set st_processing = (statusCounts.processing ?? 0) + (statusCounts.in_progress ?? 0) %}
 {% set st_pending    = statusCounts.pending    ?? 0 %}
 {% set st_partial    = statusCounts.partial    ?? 0 %}
 {% set st_cancelled  = statusCounts.cancelled  ?? 0 %}
 {% set st_refunded   = statusCounts.refunded   ?? 0 %}
+{% set st_sum        = st_completed + st_processing + st_pending + st_partial + st_cancelled + st_refunded %}
 
 <div class="dash">
 
-  {# ── Header ──────────────────────────────────────────── #}
+  {# ── Header ──────────────────────────────────────────────────── #}
   <div class="dh">
     <div class="dh__left">
       <h1>Dashboard</h1>
@@ -273,7 +274,7 @@ a.ord-link:hover { color: #4eccd3; }
     </div>
   </div>
 
-  {# ── KPIs ─────────────────────────────────────────────── #}
+  {# ── KPIs ──────────────────────────────────────────────────────── #}
   <div class="kpi-grid">
     <div class="kpi kpi--teal">
       <div class="kpi__row">
@@ -289,7 +290,7 @@ a.ord-link:hover { color: #4eccd3; }
     </div>
     <div class="kpi kpi--blue">
       <div class="kpi__row">
-        <span class="kpi__label">Pedidos (30d)</span>
+        <span class="kpi__label">Pedidos (mês)</span>
         <span class="kpi__ico kpi__ico--blue">{{ i.ico('<path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/>') }}</span>
       </div>
       <div class="kpi__value">{{ ordersTotal }}</div>
@@ -311,29 +312,30 @@ a.ord-link:hover { color: #4eccd3; }
     </div>
     <div class="kpi kpi--gold">
       <div class="kpi__row">
-        <span class="kpi__label">Lucro líquido</span>
+        <span class="kpi__label">Lucro líquido (30d)</span>
         <span class="kpi__ico kpi__ico--gold">{{ i.ico('<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>') }}</span>
       </div>
       <div class="kpi__value kpi__value--gold">R$&nbsp;{{ (netProfitCents/100)|number_format(2,',','.') }}</div>
       <div class="kpi__footer">
-        <span class="kpi__delta">Após taxas e custos</span>
+        <span class="kpi__delta">Receita menos custo dos pedidos</span>
       </div>
     </div>
   </div>
 
-  {# ── Financeiro ───────────────────────────────────────── #}
+  {# ── Financeiro ───────────────────────────────────────────────── #}
   <div class="d-sect">Análise financeira — últimos 30 dias</div>
-  {% set maxFin = max(revenueCents, expensesCents, feesCents, 1) %}
+  {% set maxFin = max(depositsCents, expensesCents, feesCents, 1) %}
   <div class="fin-grid">
     <div class="fin">
       <div class="fin__top">
         <span class="fin__ico fin__ico--green">{{ i.ico('<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>') }}</span>
         <div class="fin__body">
           <div class="fin__label">Entradas (depósitos)</div>
-          <div class="fin__value fin__value--green">R$&nbsp;{{ (revenueCents/100)|number_format(2,',','.') }}</div>
+          <div class="fin__value fin__value--green">R$&nbsp;{{ (depositsCents/100)|number_format(2,',','.') }}</div>
+          <div class="fin__hint">{{ depositsCount }} {{ depositsCount == 1 ? 'depósito aprovado' : 'depósitos aprovados' }}</div>
         </div>
       </div>
-      <div class="fin__bar-track"><div class="fin__bar-fill fin__bar-fill--green" style="width:{{ (revenueCents/maxFin*100)|round }}%"></div></div>
+      <div class="fin__bar-track"><div class="fin__bar-fill fin__bar-fill--green" style="width:{{ (depositsCents/maxFin*100)|round }}%"></div></div>
     </div>
     <div class="fin">
       <div class="fin__top">
@@ -357,8 +359,8 @@ a.ord-link:hover { color: #4eccd3; }
     </div>
   </div>
 
-  {# ── Status breakdown ─────────────────────────────────── #}
-  <div class="d-sect">Distribuição de pedidos por status</div>
+  {# ── Status breakdown ───────────────────────────────────────── #}
+  <div class="d-sect">Distribuição de pedidos por status — todos os pedidos</div>
   <div class="status-bar-card">
     <div class="status-seg-wrap">
       {% if st_completed  > 0 %}<div class="status-seg status-seg--completed"  style="flex:{{ st_completed }}"></div>{% endif %}
@@ -367,7 +369,7 @@ a.ord-link:hover { color: #4eccd3; }
       {% if st_partial    > 0 %}<div class="status-seg status-seg--partial"    style="flex:{{ st_partial }}"></div>{% endif %}
       {% if st_cancelled  > 0 %}<div class="status-seg status-seg--cancelled"  style="flex:{{ st_cancelled }}"></div>{% endif %}
       {% if st_refunded   > 0 %}<div class="status-seg status-seg--refunded"   style="flex:{{ st_refunded }}"></div>{% endif %}
-      {% if ordersTotal == 0  %}<div class="status-seg" style="flex:1;background:rgba(255,255,255,.07)"></div>{% endif %}
+      {% if st_sum == 0  %}<div class="status-seg" style="flex:1;background:rgba(255,255,255,.07)"></div>{% endif %}
     </div>
     <div class="status-legend">
       {% set legend = [
@@ -386,13 +388,13 @@ a.ord-link:hover { color: #4eccd3; }
         </div>
         {% endif %}
       {% endfor %}
-      {% if ordersTotal == 0 %}
+      {% if st_sum == 0 %}
         <span style="color:var(--muted);font-size:.75rem">Nenhum pedido ainda</span>
       {% endif %}
     </div>
   </div>
 
-  {# ── Providers ────────────────────────────────────────── #}
+  {# ── Providers ────────────────────────────────────────────────── #}
   <div class="d-sect">Providers &amp; Gateways</div>
   <div class="prov-grid">
     {% for cred in credentials %}
@@ -408,7 +410,7 @@ a.ord-link:hover { color: #4eccd3; }
     {% endfor %}
   </div>
 
-  {# ── Tabelas ──────────────────────────────────────────── #}
+  {# ── Tabelas ──────────────────────────────────────────────────── #}
   <div class="d-sect" style="margin-top:28px">Atividade recente</div>
   <div class="bottom-grid">
     <div class="tbl-card">
