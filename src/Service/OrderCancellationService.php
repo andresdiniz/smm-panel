@@ -15,10 +15,13 @@ final class OrderCancellationService
 {
     public function __construct(private readonly EntityManagerInterface $em) {}
 
-    public function cancelAndRefund(int $orderId, string $reason): bool
+    /**
+     * @param string $source 'provider' (padrão) ou 'admin'; só muda a descrição da transação na carteira.
+     */
+    public function cancelAndRefund(int $orderId, string $reason, string $source = 'provider'): bool
     {
         $error = null;
-        $cancelled = $this->em->wrapInTransaction(function () use ($orderId, $reason, &$error): bool {
+        $cancelled = $this->em->wrapInTransaction(function () use ($orderId, $reason, $source, &$error): bool {
             /** @var Order|null $order */
             $order = $this->em->find(Order::class, $orderId, LockMode::PESSIMISTIC_WRITE);
             if ($order === null) {
@@ -57,7 +60,11 @@ final class OrderCancellationService
                     ->setType(TransactionType::REFUND)
                     ->setAmountCents($refundCents)
                     ->setBalanceAfterCents($wallet->getBalanceCents())
-                    ->setDescription(sprintf('Reembolso automático — pedido #%d cancelado pelo provider', $orderId)));
+                    ->setDescription(sprintf(
+                        'Reembolso automático — pedido #%d cancelado pelo %s',
+                        $orderId,
+                        $source === 'admin' ? 'administrador' : 'provider',
+                    )));
             }
 
             $order->markAsFailed($reason);

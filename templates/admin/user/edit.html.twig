@@ -19,6 +19,8 @@
     border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: clamp(18px, 3vw, 28px);
     box-shadow:0 14px 40px rgba(0,0,0,.18);
   }
+  .uf-flash { padding: 10px 14px; border-radius: 8px; font-size: .82rem; margin-bottom: 16px; }
+  .uf-flash--error { background: rgba(176,48,48,.12); color: #e08080; border: 1px solid rgba(176,48,48,.3); }
   .uf-field { margin-bottom: 18px; }
   .uf-label {
     display: block; font-size: .72rem; font-weight: 700;
@@ -39,6 +41,7 @@
     border-radius: 8px; transition: background .12s, border-color .12s;
   }
   .uf-role-label:has(input:checked) { background: rgba(78,204,211,.1); color: #4eccd3; border-color: rgba(78,204,211,.3); }
+  .uf-hint { font-size: .72rem; color: #6b708a; margin-top: 8px; line-height: 1.5; }
   .uf-actions { display: flex; gap: 8px; margin-top: 24px; }
   .btn {
     padding: 9px 16px; border-radius: 8px; font-size: .82rem; font-weight: 700;
@@ -63,10 +66,16 @@
   </div>
 
   <div class="uf-card">
+    {% for message in app.flashes('error') %}
+      <div class="uf-flash uf-flash--error" role="alert">{{ message }}</div>
+    {% endfor %}
+
     <form method="post">
+      <input type="hidden" name="_token" value="{{ csrf_token('edit_user_' ~ user.id) }}">
+
       <div class="uf-field">
         <label class="uf-label" for="name">Nome</label>
-        <input class="uf-input" type="text" id="name" name="name"
+        <input class="uf-input" type="text" id="name" name="name" maxlength="255"
                value="{{ user.name }}" required>
       </div>
 
@@ -83,6 +92,7 @@
             </label>
           {% endfor %}
         </div>
+        <p class="uf-hint">Sem nenhuma função marcada, o usuário fica como cliente comum. Você não pode remover o seu próprio acesso de administrador.</p>
       </div>
 
       <div class="uf-actions">

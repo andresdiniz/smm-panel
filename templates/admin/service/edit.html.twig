@@ -19,6 +19,7 @@
     background: rgba(78,204,211,.08); color: #4eccd3; margin-left: 8px;
   }
   .svedit-card { background: #0b0e14; border: 1px solid rgba(255,255,255,.06); border-radius: 8px; padding: 24px; }
+  .svedit-flash { padding: 10px 14px; border-radius: 8px; font-size: .82rem; margin-bottom: 16px; background: rgba(176,48,48,.12); color: #e08080; border: 1px solid rgba(176,48,48,.3); }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .form-group { display: flex; flex-direction: column; gap: 6px; }
   .form-group.full { grid-column: 1 / -1; }
@@ -67,7 +68,12 @@
   </div>
 
   <div class="svedit-card">
+    {% for message in app.flashes('error') %}
+      <div class="svedit-flash" role="alert">{{ message }}</div>
+    {% endfor %}
+
     <form method="post">
+      <input type="hidden" name="_token" value="{{ csrf_token('edit_service_' ~ service.id) }}">
       <div class="form-grid">
         <div class="form-group full">
           <label class="form-label">Nome</label>

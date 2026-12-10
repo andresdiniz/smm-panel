@@ -1,0 +1,120 @@
+{% extends 'admin/layout.html.twig' %}
+
+{% block page_title %}Editar Pedido #{{ order.id }}{% endblock %}
+
+{% block admin_content %}
+{% set stLabels = {
+  'pending':'Pendente','processing':'Processando','in_progress':'Em andamento',
+  'completed':'Concluído','partial':'Parcial','cancelled':'Cancelado','refunded':'Reembolsado'
+} %}
+{% set locked = order.status in ['cancelled', 'refunded'] %}
+<style>
+  .uf-wrap { padding: clamp(16px, 2.4vw, 32px); max-width: 760px; margin:0 auto; }
+  .uf-topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+  .uf-back {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: .78rem; color: #a7aec1; text-decoration: none;
+    padding: 8px 11px; border: 1px solid rgba(255,255,255,.1);
+    border-radius: 8px; transition: background .12s;
+  }
+  .uf-back:hover { background: rgba(255,255,255,.04); color: #dde1f0; }
+  .uf-title { font-size: clamp(1.1rem, 2vw, 1.4rem); font-weight: 850; color: #f0f3ff; margin: 0; letter-spacing:-.02em; }
+  .uf-card {
+    background: linear-gradient(145deg, rgba(15,19,29,.98), rgba(9,12,18,.98));
+    border: 1px solid rgba(255,255,255,.08); border-radius: 14px; padding: clamp(18px, 3vw, 28px);
+    box-shadow:0 14px 40px rgba(0,0,0,.18);
+  }
+  .uf-flash { padding: 10px 14px; border-radius: 8px; font-size: .82rem; margin-bottom: 16px; }
+  .uf-flash--error { background: rgba(176,48,48,.12); color: #e08080; border: 1px solid rgba(176,48,48,.3); }
+  .uf-meta { display: flex; flex-wrap: wrap; gap: 20px; background: rgba(255,255,255,.02); padding: 12px 14px; border-radius: 8px; margin-bottom: 20px; }
+  .uf-meta div { display: flex; flex-direction: column; gap: 3px; }
+  .uf-meta span:first-child { font-size: .65rem; text-transform: uppercase; color: #3e4259; font-weight: 700; }
+  .uf-meta span:last-child { font-size: .82rem; color: #dde1f0; font-weight: 600; }
+  .uf-field { margin-bottom: 18px; }
+  .uf-label {
+    display: block; font-size: .72rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .08em;
+    color: #8992aa; margin-bottom: 7px;
+  }
+  .uf-input {
+    width: 100%; background: #090c13; border: 1px solid rgba(255,255,255,.1);
+    border-radius: 9px; color: #dde1f0; font-size: .88rem;
+    padding: 10px 13px; outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  .uf-input:focus { border-color: rgba(78,204,211,.65); box-shadow:0 0 0 3px rgba(78,204,211,.1); }
+  .uf-input:disabled { opacity: .55; cursor: not-allowed; }
+  .uf-hint { font-size: .72rem; color: #6b708a; margin-top: 6px; line-height: 1.5; }
+  .uf-hint--warn { color: #c98a00; }
+  .uf-actions { display: flex; gap: 8px; margin-top: 24px; }
+  .btn {
+    padding: 9px 16px; border-radius: 8px; font-size: .82rem; font-weight: 700;
+    border: 1px solid; display: inline-flex; align-items: center; gap: 5px;
+    text-decoration: none; cursor: pointer; transition: background .15s;
+  }
+  .btn-primary { background: rgba(78,204,211,.12); color: #4eccd3; border-color: rgba(78,204,211,.3); }
+  .btn-primary:hover { background: rgba(78,204,211,.25); }
+  .btn-ghost { background: transparent; color: #6b708a; border-color: rgba(255,255,255,.08); }
+  .btn-ghost:hover { background: rgba(255,255,255,.04); color: #dde1f0; }
+  .uf-wrap :focus-visible { outline:2px solid #4eccd3; outline-offset:3px; }
+  @media(max-width:520px){ .uf-actions { flex-direction:column; } .uf-actions .btn { justify-content:center; } }
+</style>
+
+<div class="uf-wrap">
+  <div class="uf-topbar">
+    <a href="{{ path('admin_order_show', {id: order.id}) }}" class="uf-back">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+      Voltar
+    </a>
+    <h1 class="uf-title">Editar Pedido #{{ order.id }}</h1>
+  </div>
+
+  <div class="uf-card">
+    {% for message in app.flashes('error') %}
+      <div class="uf-flash uf-flash--error" role="alert">{{ message }}</div>
+    {% endfor %}
+
+    <div class="uf-meta">
+      <div><span>Usuário</span><span>{{ order.user.email }}</span></div>
+      <div><span>Serviço</span><span>{{ order.service.name }}</span></div>
+      <div><span>Valor</span><span>R$ {{ (order.amountCents / 100)|number_format(2, ',', '.') }}</span></div>
+      <div><span>Quantidade</span><span>{{ order.quantity }}</span></div>
+    </div>
+
+    <form method="post">
+      <input type="hidden" name="_token" value="{{ csrf_token('edit_order_' ~ order.id) }}">
+
+      <div class="uf-field">
+        <label class="uf-label" for="status">Status</label>
+        <select class="uf-input" id="status" name="status" {{ locked ? 'disabled' : '' }}>
+          {% for s in statuses %}
+            <option value="{{ s }}" {{ s == order.status ? 'selected' : '' }}>{{ stLabels[s] ?? s }}</option>
+          {% endfor %}
+        </select>
+        {% if locked %}
+          <p class="uf-hint">Pedidos cancelados ou reembolsados não podem mudar de status.</p>
+        {% else %}
+          <p class="uf-hint uf-hint--warn">Ao escolher Cancelado ou Reembolsado, o valor de R$ {{ (order.amountCents / 100)|number_format(2, ',', '.') }} é devolvido à carteira do cliente. Isso só vale para pedidos pendentes, em processamento ou em andamento, e não pode ser desfeito.</p>
+        {% endif %}
+      </div>
+
+      <div class="uf-field">
+        <label class="uf-label" for="externalOrderId">ID externo (provedor)</label>
+        <input class="uf-input" type="text" id="externalOrderId" name="externalOrderId" maxlength="120"
+               value="{{ order.externalOrderId ?? '' }}">
+      </div>
+
+      <div class="uf-field">
+        <label class="uf-label" for="remains">Restantes</label>
+        <input class="uf-input" type="number" id="remains" name="remains" min="0" max="{{ order.quantity }}"
+               value="{{ order.remains ?? '' }}">
+        <p class="uf-hint">Entre 0 e {{ order.quantity }}.</p>
+      </div>
+
+      <div class="uf-actions">
+        <button type="submit" class="btn btn-primary">Salvar alterações</button>
+        <a href="{{ path('admin_order_show', {id: order.id}) }}" class="btn btn-ghost">Cancelar</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

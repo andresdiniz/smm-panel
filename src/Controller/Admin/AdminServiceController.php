@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Controller\Admin;
 
+use App\Entity\Order;
 use App\Entity\Service;
 use App\Service\ServicePriceSyncService;
 use Doctrine\ORM\EntityManagerInterface;
 use Knp\Component\Pager\PaginatorInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -22,6 +25,7 @@ class AdminServiceController extends AbstractController
         private readonly EntityManagerInterface  $em,
         private readonly PaginatorInterface      $paginator,
         private readonly ServicePriceSyncService $priceSync,
+        private readonly LoggerInterface         $logger,
     ) {}
 
     #[Route('', name: 'index', methods: ['GET'])]
@@ -29,6 +33,12 @@ class AdminServiceController extends AbstractController
     {
         $search   = $request->query->get('q');
         $category = $request->query->get('category');
+        if (!is_string($search)) {
+            $search = null;
+        }
+        if (!is_string($category)) {
+            $category = null;
+        }
 
         $qb = $this->em->getRepository(Service::class)
             ->createQueryBuilder('s')
@@ -79,28 +89,68 @@ class AdminServiceController extends AbstractController
         $providerConfig = $this->priceSync->getProviderConfig($service);
 
         if ($request->isMethod('POST')) {
-            $service->setName($request->request->get('name', $service->getName()));
-            $service->setCategory($request->request->get('category', $service->getCategory()));
-            $service->setDescription($request->request->get('description', $service->getDescription()));
-            $service->setActive((bool) $request->request->get('active', $service->isActive()));
-            $service->setMinQty((int) $request->request->get('minQty', $service->getMinQty()));
-            $service->setMaxQty((int) $request->request->get('maxQty', $service->getMaxQty()));
+            $token = $request->request->get('_token');
+            if (!is_string($token) || !$this->isCsrfTokenValid('edit_service_'.$service->getId(), $token)) {
+                return $this->editError($service, 'Sessão expirada. Recarregue a página e tente novamente.');
+            }
+
+            $name = trim((string) $request->request->get('name', ''));
+            if ($name === '') {
+                return $this->editError($service, 'Informe o nome do serviço.');
+            }
+
+            $minQty = (int) $request->request->get('minQty', $service->getMinQty());
+            $maxQty = (int) $request->request->get('maxQty', $service->getMaxQty());
+            if ($minQty < 1 || $maxQty < $minQty) {
+                return $this->editError($service, 'A quantidade mínima deve ser pelo menos 1 e a máxima não pode ser menor que a mínima.');
+            }
 
             $priceCents = $request->request->get('pricePerThousandCents');
-            if ($priceCents !== null && $priceCents !== '') {
-                $service->setPricePerThousandCents((int) $priceCents);
+            $hasPrice = is_string($priceCents) && $priceCents !== '';
+            if ($hasPrice && (!ctype_digit($priceCents))) {
+                return $this->editError($service, 'O preço por 1.000 deve ser um número inteiro de centavos, maior ou igual a zero.');
             }
 
             $profitPercent = $request->request->get('profitPercent');
-            if ($profitPercent !== null && $profitPercent !== '') {
-                $service->setProfitPercent((float) $profitPercent);
+            $hasProfit = is_string($profitPercent) && $profitPercent !== '';
+            if ($hasProfit && (!is_numeric($profitPercent) || (float) $profitPercent <= -99 || (float) $profitPercent > 1000)) {
+                return $this->editError($service, 'O lucro individual deve estar entre -99% (exclusivo) e 1000%.');
             }
 
-            if ($priceCents !== null && $priceCents !== '') {
+            $previous = [
+                'price_cents' => $service->getPricePerThousandCents(),
+                'active' => $service->isActive(),
+            ];
+
+            $service->setName($name);
+            $service->setCategory((string) $request->request->get('category', $service->getCategory()));
+            $service->setDescription((string) $request->request->get('description', $service->getDescription()));
+            // Checkbox desmarcado não envia o campo: a presença da chave é o valor.
+            $service->setActive($request->request->has('active'));
+            $service->setMinQty($minQty);
+            $service->setMaxQty($maxQty);
+
+            if ($hasPrice) {
+                $service->setPricePerThousandCents((int) $priceCents);
+            }
+            if ($hasProfit) {
+                $service->setProfitPercent((float) $profitPercent);
+            }
+            if ($hasPrice) {
                 $this->priceSync->recalcProfitFromPrice($service);
             }
 
             $this->em->flush();
+
+            $this->logger->info('Serviço alterado pelo administrador.', [
+                'service_id' => $service->getId(),
+                'admin' => $this->getUser()?->getUserIdentifier(),
+                'price_from' => $previous['price_cents'],
+                'price_to' => $service->getPricePerThousandCents(),
+                'active_from' => $previous['active'],
+                'active_to' => $service->isActive(),
+            ]);
+
             $this->addFlash('success', 'Serviço atualizado.');
             return $this->redirectToRoute('admin_service_index');
         }
@@ -115,10 +165,27 @@ class AdminServiceController extends AbstractController
     public function delete(Service $service, Request $request): Response
     {
         if ($this->isCsrfTokenValid('delete_service_'.$service->getId(), $request->request->get('_token'))) {
+            if ($this->em->getRepository(Order::class)->count(['service' => $service]) > 0) {
+                $this->addFlash('error', 'Este serviço tem pedidos e não pode ser excluído sem apagar o histórico. Desative o serviço.');
+                return $this->redirectToRoute('admin_service_index');
+            }
+
+            $this->logger->warning('Serviço excluído pelo administrador.', [
+                'service_id' => $service->getId(),
+                'admin' => $this->getUser()?->getUserIdentifier(),
+            ]);
+
             $this->em->remove($service);
             $this->em->flush();
             $this->addFlash('success', 'Serviço removido.');
         }
         return $this->redirectToRoute('admin_service_index');
+    }
+
+    private function editError(Service $service, string $message): RedirectResponse
+    {
+        $this->addFlash('error', $message);
+
+        return $this->redirectToRoute('admin_service_edit', ['id' => $service->getId()]);
     }
 }

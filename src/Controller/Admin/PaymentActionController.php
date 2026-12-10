@@ -10,6 +10,7 @@ use App\Entity\WalletTransaction;
 use App\Enum\TransactionType;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,6 +23,7 @@ class PaymentActionController extends AbstractController
 {
     public function __construct(
         private readonly EntityManagerInterface $em,
+        private readonly LoggerInterface $logger,
     ) {}
 
     /**
@@ -36,14 +38,14 @@ class PaymentActionController extends AbstractController
         $token = $request->request->get('_token');
         if (!is_string($token) || !$this->isCsrfTokenValid('approve_payment_'.$id, $token)) {
             $this->addFlash('danger', 'Token inválido. Recarregue a página.');
-            return $this->redirectToAdminList($request);
+            return $this->redirectToAdminList();
         }
 
         $payment = $this->em->find(Payment::class, $id);
 
         if (!$payment) {
             $this->addFlash('danger', "Pagamento #{$id} não encontrado.");
-            return $this->redirectToAdminList($request);
+            return $this->redirectToAdminList();
         }
 
         $result = $this->em->wrapInTransaction(function () use ($payment): array {
@@ -97,19 +99,25 @@ class PaymentActionController extends AbstractController
                 ? sprintf('Usuário %s não possui carteira criada.', $payment->getUser()->getEmail())
                 : sprintf('Pagamento #%d já não está pendente.', $id);
             $this->addFlash($result['status'] === 'no_wallet' ? 'danger' : 'warning', $message);
-            return $this->redirectToDetail($request, $id);
+            return $this->redirectToDetail($id);
         }
 
         $netCents = $result['amount'];
 
+        $this->logger->warning('Pagamento aprovado manualmente pelo administrador.', [
+            'payment_id' => $id,
+            'admin' => $this->getUser()?->getUserIdentifier(),
+            'credited_cents' => $netCents,
+        ]);
+
         $this->addFlash('success', sprintf(
-            'Pagamento #%d aprovado. R$ %.2f creditados para %s.',
+            'Pagamento #%d aprovado. R$ %.2f creditados para %s.',
             $id,
             $netCents / 100,
             $payment->getUser()->getName()
         ));
 
-        return $this->redirectToDetail($request, $id);
+        return $this->redirectToDetail($id);
     }
 
     /**
@@ -122,14 +130,14 @@ class PaymentActionController extends AbstractController
         $token = $request->request->get('_token');
         if (!is_string($token) || !$this->isCsrfTokenValid('cancel_payment_'.$id, $token)) {
             $this->addFlash('danger', 'Token inválido. Recarregue a página.');
-            return $this->redirectToAdminList($request);
+            return $this->redirectToAdminList();
         }
 
         $payment = $this->em->find(Payment::class, $id);
 
         if (!$payment) {
             $this->addFlash('danger', "Pagamento #{$id} não encontrado.");
-            return $this->redirectToAdminList($request);
+            return $this->redirectToAdminList();
         }
 
         if ($payment->getStatus() !== Payment::STATUS_PENDING) {
@@ -138,45 +146,36 @@ class PaymentActionController extends AbstractController
                 $id,
                 $payment->getStatus()
             ));
-            return $this->redirectToDetail($request, $id);
+            return $this->redirectToDetail($id);
         }
 
         $payment->setStatus(Payment::STATUS_CANCELLED);
         $this->em->flush();
+
+        $this->logger->info('Pagamento cancelado manualmente pelo administrador.', [
+            'payment_id' => $id,
+            'admin' => $this->getUser()?->getUserIdentifier(),
+        ]);
 
         $this->addFlash('success', sprintf(
             'Pagamento #%d cancelado com sucesso.',
             $id
         ));
 
-        return $this->redirectToDetail($request, $id);
+        return $this->redirectToDetail($id);
     }
 
     // ---------------------------------------------------------------------------
-    // Helpers de redirecionamento para o EasyAdmin
+    // Redirecionamentos para as telas do admin (rotas admin_payment_*)
     // ---------------------------------------------------------------------------
 
-    private function redirectToDetail(Request $request, int $id): RedirectResponse
+    private function redirectToDetail(int $id): RedirectResponse
     {
-        // Tenta redirecionar de volta para o detail do EasyAdmin
-        // A URL do painel é /admin?crudAction=detail&crudControllerFqcn=...&entityId=...
-        $referer = $request->headers->get('referer');
-        if ($referer && str_contains($referer, '/admin')) {
-            return $this->redirect($referer);
-        }
-
-        return $this->redirectToRoute('admin', [
-            'crudAction'           => 'detail',
-            'crudControllerFqcn'   => PaymentCrudController::class,
-            'entityId'             => $id,
-        ]);
+        return $this->redirectToRoute('admin_payment_show', ['id' => $id]);
     }
 
-    private function redirectToAdminList(Request $request): RedirectResponse
+    private function redirectToAdminList(): RedirectResponse
     {
-        return $this->redirectToRoute('admin', [
-            'crudAction'         => 'index',
-            'crudControllerFqcn' => PaymentCrudController::class,
-        ]);
+        return $this->redirectToRoute('admin_payment_index');
     }
 }

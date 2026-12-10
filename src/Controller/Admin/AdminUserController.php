@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Controller\Admin;
 
+use App\Entity\Order;
+use App\Entity\Payment;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Knp\Component\Pager\PaginatorInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -18,16 +21,23 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_ADMIN')]
 class AdminUserController extends AbstractController
 {
+    /** Papéis que o admin pode atribuir (ROLE_USER é sempre implícito). */
+    private const ASSIGNABLE_ROLES = ['ROLE_ADMIN', 'ROLE_SUPPORT', 'ROLE_RESELLER'];
+
     public function __construct(
         private readonly EntityManagerInterface       $em,
         private readonly PaginatorInterface           $paginator,
         private readonly UserPasswordHasherInterface  $hasher,
+        private readonly LoggerInterface              $logger,
     ) {}
 
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request): Response
     {
         $search = $request->query->get('q');
+        if (!is_string($search)) {
+            $search = null;
+        }
 
         $qb = $this->em->getRepository(User::class)
             ->createQueryBuilder('u')
@@ -73,11 +83,17 @@ class AdminUserController extends AbstractController
             $user = new User();
             $user->setName($name);
             $user->setEmail($email);
-            $user->setRoles($request->request->all('roles') ?: ['ROLE_USER']);
+            $user->setRoles($this->submittedRoles($request));
             $user->setPassword($this->hasher->hashPassword($user, $plainPassword));
 
             $this->em->persist($user);
             $this->em->flush();
+
+            $this->logger->info('Usuário criado pelo administrador.', [
+                'user_id' => $user->getId(),
+                'admin' => $this->getUser()?->getUserIdentifier(),
+                'roles' => $user->getRoles(),
+            ]);
 
             $this->addFlash('success', 'Usuário criado com sucesso.');
             return $this->redirectToRoute('admin_user_show', ['id' => $user->getId()]);
@@ -96,10 +112,37 @@ class AdminUserController extends AbstractController
     public function edit(User $user, Request $request): Response
     {
         if ($request->isMethod('POST')) {
-            $user->setName($request->request->get('name', $user->getName()));
-            $roles = $request->request->all('roles') ?: ['ROLE_USER'];
+            $token = $request->request->get('_token');
+            if (!is_string($token) || !$this->isCsrfTokenValid('edit_user_'.$user->getId(), $token)) {
+                $this->addFlash('error', 'Sessão expirada. Recarregue a página e tente novamente.');
+                return $this->redirectToRoute('admin_user_edit', ['id' => $user->getId()]);
+            }
+
+            $name = trim((string) $request->request->get('name', ''));
+            if ($name === '' || mb_strlen($name) > 255) {
+                $this->addFlash('error', 'Informe um nome com até 255 caracteres.');
+                return $this->redirectToRoute('admin_user_edit', ['id' => $user->getId()]);
+            }
+
+            $roles = $this->submittedRoles($request);
+            $isSelf = $user->getId() === $this->getUser()?->getId();
+            if ($isSelf && in_array('ROLE_ADMIN', $user->getRoles(), true) && !in_array('ROLE_ADMIN', $roles, true)) {
+                $this->addFlash('error', 'Você não pode remover o seu próprio acesso de administrador.');
+                return $this->redirectToRoute('admin_user_edit', ['id' => $user->getId()]);
+            }
+
+            $previousRoles = $user->getRoles();
+            $user->setName($name);
             $user->setRoles($roles);
             $this->em->flush();
+
+            $this->logger->info('Usuário alterado pelo administrador.', [
+                'user_id' => $user->getId(),
+                'admin' => $this->getUser()?->getUserIdentifier(),
+                'roles_from' => $previousRoles,
+                'roles_to' => $user->getRoles(),
+            ]);
+
             $this->addFlash('success', 'Usuário atualizado.');
             return $this->redirectToRoute('admin_user_show', ['id' => $user->getId()]);
         }
@@ -117,6 +160,13 @@ class AdminUserController extends AbstractController
         if ($this->isCsrfTokenValid('toggle_user_'.$user->getId(), $request->request->get('_token'))) {
             $user->setActive(!$user->isActive());
             $this->em->flush();
+
+            $this->logger->info('Status do usuário alterado pelo administrador.', [
+                'user_id' => $user->getId(),
+                'admin' => $this->getUser()?->getUserIdentifier(),
+                'active' => $user->isActive(),
+            ]);
+
             $this->addFlash('success', 'Status do usuário alterado.');
         }
         return $this->redirectToRoute('admin_user_show', ['id' => $user->getId()]);
@@ -131,10 +181,36 @@ class AdminUserController extends AbstractController
         }
 
         if ($this->isCsrfTokenValid('delete_user_'.$user->getId(), $request->request->get('_token'))) {
+            $hasOrders = $this->em->getRepository(Order::class)->count(['user' => $user]) > 0;
+            $hasPayments = $this->em->getRepository(Payment::class)->count(['user' => $user]) > 0;
+            if ($hasOrders || $hasPayments) {
+                $this->addFlash('error', 'Este usuário tem pedidos ou pagamentos e não pode ser excluído sem apagar o histórico financeiro. Desative a conta.');
+                return $this->redirectToRoute('admin_user_show', ['id' => $user->getId()]);
+            }
+
+            $this->logger->warning('Usuário excluído pelo administrador.', [
+                'user_id' => $user->getId(),
+                'admin' => $this->getUser()?->getUserIdentifier(),
+            ]);
+
             $this->em->remove($user);
             $this->em->flush();
             $this->addFlash('success', 'Usuário removido.');
         }
         return $this->redirectToRoute('admin_user_index');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function submittedRoles(Request $request): array
+    {
+        $submitted = array_filter(
+            $request->request->all('roles'),
+            static fn (mixed $role): bool => is_string($role),
+        );
+        $roles = array_values(array_intersect(self::ASSIGNABLE_ROLES, $submitted));
+
+        return $roles !== [] ? $roles : ['ROLE_USER'];
     }
 }
