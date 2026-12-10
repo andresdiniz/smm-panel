@@ -38,27 +38,17 @@ class GenerateSitemapRobotsCommand extends Command
         '/politica-de-privacidade',
     ];
 
+    /**
+     * Único caminho bloqueado para os robôs: a área administrativa.
+     * Todo o resto do site fica aberto para buscadores e bots de IA.
+     */
     private const PRIVATE_PATHS = [
         '/admin',
-        '/login',
-        '/register',
-        '/cadastro',
-        '/dashboard',
-        '/wallet',
-        '/orders',
-        '/profile',
-        '/support',
-        '/affiliate',
-        '/reset-password',
-        '/api',
-        '/webhook',
-        '/_profiler',
-        '/_wdt',
     ];
 
     /**
      * Bots de IA generativa liberados (treinamento, busca e acesso sob demanda).
-     * Todos recebem as mesmas regras do grupo '*': liberados, exceto rotas privadas.
+     * Todos recebem as mesmas regras do grupo '*': liberados, exceto /admin.
      */
     private const AI_BOTS = [
         'GPTBot',
@@ -170,12 +160,22 @@ class GenerateSitemapRobotsCommand extends Command
             $xml .= '</url>';
         }
 
+        // Páginas dos serviços ativos (as mesmas de /sitemap-services.xml).
+        $services = $this->entityManager->getRepository(Service::class)->findBy(['active' => true], ['id' => 'ASC']);
+        foreach ($services as $service) {
+            $loc = sprintf('%s/servico/%d', $siteUrl, $service->getId());
+            $xml .= '<url><loc>' . htmlspecialchars($loc, ENT_XML1) . '</loc></url>';
+        }
+
         return $xml . '</urlset>' . "\n";
     }
 
     private function buildRobots(string $siteUrl): string
     {
-        if ($this->kernel->getEnvironment() !== 'prod') {
+        // Bloqueio total só quando o site aponta para um host local (desenvolvimento).
+        // Não depende do ambiente do Symfony: o agendador pode rodar fora de 'prod'
+        // e isso bloqueava o site inteiro em produção.
+        if ($this->isLocalSite($siteUrl)) {
             return "User-agent: *\nDisallow: /\n";
         }
 
@@ -199,6 +199,19 @@ class GenerateSitemapRobotsCommand extends Command
             'Agentmap: ' . $siteUrl . '/.well-known/ard.json',
             '',
         ]);
+    }
+
+    private function isLocalSite(string $siteUrl): bool
+    {
+        $host = strtolower((string) parse_url($siteUrl, PHP_URL_HOST));
+
+        return $host === ''
+            || $host === 'localhost'
+            || $host === '127.0.0.1'
+            || $host === '::1'
+            || str_ends_with($host, '.local')
+            || str_ends_with($host, '.localhost')
+            || str_ends_with($host, '.test');
     }
 
     private function buildArd(string $siteUrl): string
