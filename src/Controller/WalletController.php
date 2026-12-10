@@ -11,6 +11,7 @@ use App\Billing\PixQrCodeRefreshInterface;
 use App\Entity\PaymentRefundRequest;
 use App\Entity\Payment;
 use App\Entity\ProviderCredential;
+use App\Entity\User;
 use App\Entity\Wallet;
 use App\Repository\PaymentRepository;
 use App\Repository\PaymentRefundRequestRepository;
@@ -33,6 +34,16 @@ use Doctrine\ORM\EntityManagerInterface;
 #[Route('/wallet', name: 'app_wallet_')]
 class WalletController extends AbstractController
 {
+    /**
+     * Taxa do gateway por método, descontada do valor creditado.
+     * Deve refletir AsaasGateway::createDeposit() (Pix 0,99%, débito 1,99%, crédito 2,99%).
+     */
+    private const FEE_RATES = [
+        'pix' => 0.0099,
+        'debit_card' => 0.0199,
+        'credit_card' => 0.0299,
+    ];
+
     public function __construct(
         private readonly WalletRepository             $walletRepository,
         private readonly PaymentRepository            $paymentRepository,
@@ -137,7 +148,7 @@ class WalletController extends AbstractController
 
             $token = $request->request->get('_token');
             if (!is_string($token) || !$this->isCsrfTokenValid('wallet_deposit', $token)) {
-                $this->addFlash('error', 'Token inválido. Tente novamente.');
+                $this->addFlash('error', 'Sua sessão expirou. Atualize a página e tente novamente.');
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
@@ -149,55 +160,66 @@ class WalletController extends AbstractController
                 || !is_string($method)
                 || !in_array($method, ['pix', 'credit_card', 'debit_card'], true)
             ) {
-                $this->addFlash('error', 'Valor ou método de pagamento inválido.');
+                $this->addFlash('error', 'Informe um valor válido e escolha o método de pagamento.');
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
             $amountCents = $this->parseAmountCents($rawAmount);
             if ($amountCents === null || $amountCents < 1000) {
-                $this->addFlash('error', 'Valor mínimo de depósito: R$ 10,00');
+                $this->addFlash('error', 'O valor mínimo de depósito é R$ 10,00.');
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
             $cpfInput = $request->request->get('cpf', '');
             $phoneInput = $request->request->get('phone', '');
             if (!is_string($cpfInput) || !is_string($phoneInput)) {
-                $this->addFlash('error', 'CPF ou telefone inválido.');
+                $this->addFlash('error', 'Preencha o CPF e o telefone para gerar a cobrança.');
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
             $cpf = preg_replace('/\D/', '', $cpfInput);
+            if (strlen($cpf) !== 11) {
+                $this->addFlash('error', 'Informe o CPF com 11 dígitos. Ele é usado só para emitir a cobrança e não é salvo por nós.');
+                return $this->redirectToRoute('app_wallet_deposit');
+            }
+
             $rawPhone = preg_replace('/\D/', '', $phoneInput);
-            $phone    = $rawPhone !== '' ? '+55' . $rawPhone : '';
+            if (!in_array(strlen($rawPhone), [10, 11], true)) {
+                $this->addFlash('error', 'Informe o telefone com DDD (10 ou 11 dígitos). Exemplo: (31) 99999-0000.');
+                return $this->redirectToRoute('app_wallet_deposit');
+            }
+            $phone = '+55' . $rawPhone;
 
             // Prioridade: campo do formulário > primeiro gateway ativo no banco
             $requestedGateway = $request->request->get('gateway', '');
             if (!is_string($requestedGateway)) {
-                $this->addFlash('error', 'Gateway de pagamento inválido.');
+                $this->addFlash('error', 'O pagamento está indisponível no momento. Tente novamente em alguns minutos.');
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
             $gatewaySlug = $requestedGateway !== '' ? $requestedGateway : $this->resolveDefaultGateway();
 
             if ($gatewaySlug === null) {
+                $this->logger->error('Nenhum gateway de pagamento ativo cadastrado.');
                 $this->addFlash(
                     'error',
-                    'Nenhum gateway de pagamento configurado. Acesse o painel administrativo e cadastre uma credencial.',
+                    'O pagamento está indisponível no momento. Tente novamente em alguns minutos ou fale com o suporte.',
                 );
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
             if (preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/i', $gatewaySlug) !== 1) {
-                $this->addFlash('error', 'Gateway de pagamento inválido.');
+                $this->addFlash('error', 'O pagamento está indisponível no momento. Tente novamente em alguns minutos.');
                 return $this->redirectToRoute('app_wallet_deposit');
             }
 
             try {
                 $gateway = $this->gatewayLoader->load($gatewaySlug);
             } catch (\InvalidArgumentException|\RuntimeException) {
+                $this->logger->error('Gateway de pagamento não encontrado ou sem credencial.', ['gateway' => $gatewaySlug]);
                 $this->addFlash(
                     'error',
-                    'Gateway não encontrado. Cadastre a credencial no painel administrativo.',
+                    'O pagamento está indisponível no momento. Tente novamente em alguns minutos ou fale com o suporte.',
                 );
                 return $this->redirectToRoute('app_wallet_deposit');
             }
@@ -218,6 +240,19 @@ class WalletController extends AbstractController
                 $this->addFlash('error', $this->gatewayFailureMessage($context));
                 return $this->redirectToRoute('app_wallet_deposit');
             }
+
+            // O telefone informado fica salvo na conta (o CPF não é salvo em lugar nenhum).
+            if ($user instanceof User) {
+                $user->setPhone($rawPhone);
+                $this->em->flush();
+            }
+
+            $this->addFlash('success', sprintf(
+                'Cobrança de %s gerada. Taxa do gateway: %s. Saldo a creditar após a confirmação: %s.',
+                $this->formatMoney($payment->getAmountCents()),
+                $this->formatMoney($payment->getFeeCents()),
+                $this->formatMoney($payment->getAmountCents() - $payment->getFeeCents()),
+            ));
 
             if ($method === 'pix') {
                 if ($payment->getPixCode() === null && $payment->getQrCodeBase64() === null) {
@@ -268,6 +303,8 @@ class WalletController extends AbstractController
             'pixPayment'  => $pixPayment,
             'canRefreshPix' => $canRefreshPix,
             'canCancelPix' => $canRefreshPix,
+            'feeRates'    => self::FEE_RATES,
+            'savedPhone'  => $user instanceof User ? $user->getPhone() : null,
         ]);
     }
 
@@ -471,12 +508,12 @@ class WalletController extends AbstractController
     private function gatewayFailureMessage(array $context): string
     {
         return match ($context['reason'] ?? null) {
-            'cpf_required', 'cpf_invalid' => 'Informe um CPF válido para gerar a cobrança.',
-            'missing_credentials' => 'O gateway de pagamento está sem credenciais configuradas. Avise o suporte.',
+            'cpf_required', 'cpf_invalid' => 'CPF inválido. Confira os 11 dígitos e tente novamente. Não salvamos o CPF.',
+            'missing_credentials' => 'O pagamento está indisponível no momento. Avise o suporte.',
             default => match ($context['http_status'] ?? null) {
-                401, 403 => 'O gateway recusou as credenciais. Verifique a chave de API e o ambiente configurado.',
-                429 => 'O gateway está processando muitas solicitações. Aguarde alguns instantes antes de tentar novamente.',
-                default => 'Não foi possível gerar a cobrança. Verifique sua carteira antes de tentar novamente para evitar duplicidade.',
+                401, 403 => 'O pagamento está indisponível no momento. Tente novamente em alguns minutos ou fale com o suporte.',
+                429 => 'Muitas solicitações ao mesmo tempo. Aguarde alguns instantes e tente novamente.',
+                default => 'Não foi possível gerar a cobrança agora. Antes de tentar de novo, confira sua carteira para não gerar uma cobrança duplicada.',
             },
         };
     }
@@ -487,10 +524,15 @@ class WalletController extends AbstractController
     private function qrRefreshFailureMessage(array $context): string
     {
         return match ($context['http_status'] ?? null) {
-            401, 403 => 'O QR Code não pôde ser carregado. Verifique as credenciais do Asaas.',
+            401, 403 => 'O QR Code não pôde ser carregado agora. Tente novamente em alguns minutos.',
             429 => 'O gateway está ocupado. Aguarde alguns instantes e tente novamente.',
             default => 'O QR Code ainda não está disponível. Aguarde alguns instantes e tente novamente.',
         };
+    }
+
+    private function formatMoney(int $cents): string
+    {
+        return 'R$ ' . number_format($cents / 100, 2, ',', '.');
     }
 
     private function noStore(JsonResponse $response): JsonResponse

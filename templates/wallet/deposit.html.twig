@@ -173,6 +173,22 @@
   line-height: 1.5;
   margin-top: 2px;
 }
+.dep__hint a { color: var(--_acc); font-weight: 700; }
+.dep__hint strong { color: var(--_text2); font-weight: 800; }
+
+/* Aviso de taxa */
+.dep__fee {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--_acc-soft);
+  border: 1px solid var(--_acc-brd);
+  color: var(--_text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dep__fee[hidden] { display: none; }
+.dep__fee strong { font-weight: 800; }
 
 /* Input base */
 .dep__control {
@@ -335,6 +351,11 @@ select.dep__control { appearance: none; -webkit-appearance: none; cursor: pointe
   background: rgba(224, 82, 82, .1);
   font-size: 13px;
   line-height: 1.5;
+}
+.dep__alert--success {
+  border-color: rgba(34, 197, 94, .35);
+  color: #a7f3c0;
+  background: rgba(34, 197, 94, .1);
 }
 .dep__alert + .dep__alert { margin-top: 8px; }
 
@@ -596,6 +617,9 @@ select.dep__control { appearance: none; -webkit-appearance: none; cursor: pointe
     {% for message in app.flashes('error') %}
       <div class="dep__alert" role="alert">{{ message }}</div>
     {% endfor %}
+    {% for message in app.flashes('success') %}
+      <div class="dep__alert dep__alert--success" role="status">{{ message }}</div>
+    {% endfor %}
     <div class="dep__eyebrow">
       <i data-lucide="wallet" width="11" height="11"></i>
       Carteira
@@ -623,6 +647,10 @@ select.dep__control { appearance: none; -webkit-appearance: none; cursor: pointe
     <div class="dep__tip dep__tip--pix">
       <i data-lucide="zap" width="14" height="14"></i>
       <span>Pix aprovado em menos de 1 minuto</span>
+    </div>
+    <div class="dep__tip dep__tip--sec">
+      <i data-lucide="percent" width="14" height="14"></i>
+      <span>Taxa do gateway no Pix: {{ (feeRates.pix * 100)|number_format(2, ',', '.') }}%, descontada do valor creditado</span>
     </div>
     <div class="dep__tip dep__tip--sec">
       <i data-lucide="shield-check" width="14" height="14"></i>
@@ -674,6 +702,7 @@ select.dep__control { appearance: none; -webkit-appearance: none; cursor: pointe
             <i data-lucide="chevron-down" width="15" height="15"></i>
           </span>
         </div>
+        <div class="dep__fee" id="depFee" aria-live="polite" hidden></div>
       </div>
 
       {# Divider #}
@@ -689,7 +718,7 @@ select.dep__control { appearance: none; -webkit-appearance: none; cursor: pointe
                  placeholder="000.000.000-00" maxlength="14"
                  inputmode="numeric" autocomplete="off" required>
         </div>
-        <span class="dep__hint">Necessário para emissão da cobrança</span>
+        <span class="dep__hint">O CPF é enviado ao gateway de pagamento só para emitir a cobrança. <strong>Não salvamos seu CPF</strong> em nosso banco de dados.</span>
       </div>
 
       {# Telefone #}
@@ -700,9 +729,10 @@ select.dep__control { appearance: none; -webkit-appearance: none; cursor: pointe
           <input type="text" id="dep_phone" name="phone"
                  class="dep__control dep__control--icon"
                  placeholder="(00) 00000-0000" maxlength="15"
-                 inputmode="numeric" autocomplete="tel" required>
+                 inputmode="numeric" autocomplete="tel"
+                 value="{{ savedPhone ?? '' }}" required>
         </div>
-        <span class="dep__hint">Com DDD — para notificações de pagamento</span>
+        <span class="dep__hint">Com DDD. Guardamos este número na sua conta para contato sobre pagamentos e pedidos e o enviamos ao gateway. Veja a <a href="{{ path('app_privacy') }}">Política de Privacidade</a>.</span>
       </div>
 
       <button type="submit" class="dep__submit" id="submitBtn">
@@ -727,8 +757,30 @@ document.querySelectorAll('.dep__preset').forEach(btn => {
     amountInput.value = btn.dataset.val;
     document.querySelectorAll('.dep__preset').forEach(b => b.classList.remove('is-active'));
     btn.classList.add('is-active');
+    updateFee();
   });
 });
+
+/* Aviso de taxa do gateway (espelha AsaasGateway: taxa = ceil(valor × alíquota)) */
+const feeRates = {{ feeRates|json_encode|raw }};
+const feeBox = document.getElementById('depFee');
+const methodSelect = document.getElementById('dep_method');
+const brl = cents => 'R$ ' + (cents / 100).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function updateFee() {
+  const cents = Math.round(parseFloat(amountInput.value || '0') * 100);
+  const rate = feeRates[methodSelect.value] || 0;
+  if (!(cents > 0) || rate <= 0) {
+    feeBox.hidden = true;
+    return;
+  }
+  const fee = Math.ceil(cents * rate);
+  const label = (rate * 100).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  feeBox.textContent = `Taxa do gateway (${label}%): ${brl(fee)}. Saldo creditado: ${brl(cents - fee)}.`;
+  feeBox.hidden = false;
+}
+amountInput.addEventListener('input', updateFee);
+methodSelect.addEventListener('change', updateFee);
+updateFee();
 
 /* Máscara CPF */
 const cpfInput = document.getElementById('dep_cpf');
@@ -749,6 +801,9 @@ phoneInput.addEventListener('input', function() {
   else if (v.length > 2) v = v.replace(/(\d{2})(\d+)/, '($1) $2');
   this.value = v;
 });
+if (phoneInput.value) {
+  phoneInput.dispatchEvent(new Event('input'));
+}
 
 /* Loading submit */
 document.getElementById('depositForm').addEventListener('submit', function() {
