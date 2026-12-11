@@ -15,6 +15,13 @@ security:
             pattern: ^/(_(profiler|wdt)|css|images|js)/
             security: false
 
+        # Servidor MCP: sem sessao e sem cookies. A autenticacao das ferramentas
+        # (Bearer ou api_token) e feita dentro de App\Mcp\McpTools.
+        mcp:
+            pattern: ^/mcp
+            stateless: true
+            security: false
+
         ai_orders:
             pattern: ^/api/ai/order/create
             context: main

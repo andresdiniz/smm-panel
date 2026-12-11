@@ -70,6 +70,21 @@ class GenerateSitemapRobotsCommand extends Command
     ];
 
     /**
+     * Ferramentas expostas pelo servidor MCP (/mcp), listadas no manifesto ARD.
+     */
+    private const MCP_TOOLS = [
+        'list_services',
+        'register_account',
+        'login',
+        'get_balance',
+        'add_balance',
+        'check_deposit',
+        'quote_order',
+        'create_order',
+        'get_order',
+    ];
+
+    /**
      * Entradas do manifesto ARD: [namespace, nome, path, titulo, descricao, consultas].
      */
     private const ARD_PAGES = [
@@ -237,6 +252,21 @@ class GenerateSitemapRobotsCommand extends Command
             'url' => $siteUrl . '/ai-catalog.json',
             'description' => 'Catálogo em JSON dos serviços ativos, com preço por 1.000 unidades e limites de quantidade, atualizado a cada hora.',
             'representativeQueries' => ['Quais serviços existem e quanto custam?'],
+        ];
+
+        $entries[] = [
+            'identifier' => sprintf('urn:air:%s:mcp:pulsesmm', $host),
+            'displayName' => 'Servidor MCP do PulseSMM',
+            'type' => 'application/mcp-server-card+json',
+            'url' => $siteUrl . '/mcp/server-card',
+            'capabilities' => self::MCP_TOOLS,
+            'description' => 'Servidor MCP para criar conta, fazer login, adicionar saldo via Pix e realizar pedidos de seguidores, curtidas e visualizações.',
+            'representativeQueries' => [
+                'Quero criar uma conta e comprar seguidores',
+                'Como adicionar saldo por Pix?',
+                'Quanto custam 1000 curtidas?',
+                'Consultar o status do meu pedido',
+            ],
         ];
 
         return json_encode(

@@ -1,77 +1,115 @@
 {
-  "specVersion": "0.91",
-  "entries": [
-    {
-      "identifier": "urn:air:pulsesmm:site:home",
-      "displayName": "Página inicial do PulseSMM",
-      "type": "text/html",
-      "url": "https://acheireviews.com.br/",
-      "description": "Apresenta o PulseSMM, catálogo público de serviços para redes sociais, preços por 1.000 unidades e área do cliente.",
-      "representativeQueries": [
-        "O que é o PulseSMM?",
-        "Como começar a usar o painel?",
-        "Quais serviços estão disponíveis?"
-      ]
-    },
-    {
-      "identifier": "urn:air:pulsesmm:catalog:services",
-      "displayName": "Catálogo público de serviços",
-      "type": "text/html",
-      "url": "https://acheireviews.com.br/servicos",
-      "description": "Lista pública de serviços disponíveis, com preço por 1.000 unidades, quantidade mínima e quantidade máxima.",
-      "representativeQueries": [
-        "Quais serviços estão disponíveis?",
-        "Quanto custa cada serviço?",
-        "Quais são os limites de quantidade?"
-      ]
-    },
-    {
-      "identifier": "urn:air:pulsesmm:help:how-it-works",
-      "displayName": "Como funciona",
-      "type": "text/html",
-      "url": "https://acheireviews.com.br/como-funciona",
-      "description": "Explica como consultar o catálogo, criar uma conta, enviar um pedido e acompanhar o status na área do cliente.",
-      "representativeQueries": [
-        "Como funciona o PulseSMM?",
-        "Como faço um pedido?",
-        "Como acompanho meu pedido?"
-      ]
-    },
-    {
-      "identifier": "urn:air:pulsesmm:legal:terms",
-      "displayName": "Termos de Uso",
-      "type": "text/html",
-      "url": "https://acheireviews.com.br/termos",
-      "description": "Regras de uso da plataforma, incluindo conta, pedidos, carteira, uso aceitável, suspensão e limitação de responsabilidade.",
-      "representativeQueries": [
-        "Quais são os termos de uso?",
-        "Quais usos são proibidos?",
-        "Como funciona a carteira?"
-      ]
-    },
-    {
-      "identifier": "urn:air:pulsesmm:legal:privacy",
-      "displayName": "Política de Privacidade",
-      "type": "text/html",
-      "url": "https://acheireviews.com.br/politica-de-privacidade",
-      "description": "Explica como o PulseSMM coleta, utiliza, armazena e protege informações dos usuários.",
-      "representativeQueries": [
-        "Como o PulseSMM usa meus dados?",
-        "Quais dados são coletados?",
-        "Como funciona a privacidade?"
-      ]
-    },
-    {
-      "identifier": "urn:air:pulsesmm:account:register",
-      "displayName": "Criar conta",
-      "type": "text/html",
-      "url": "https://acheireviews.com.br/cadastro",
-      "description": "Página para criar uma conta e acessar pedidos, carteira e área do cliente.",
-      "representativeQueries": [
-        "Como criar uma conta?",
-        "Onde faço cadastro?",
-        "Preciso de conta para fazer pedidos?"
-      ]
-    }
-  ]
+    "specVersion": "0.91",
+    "entries": [
+        {
+            "identifier": "urn:air:acheireviews.com.br:site:home",
+            "displayName": "Página inicial",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/",
+            "description": "Apresenta o catálogo público de serviços para redes sociais, preços por 1.000 unidades e área do cliente.",
+            "representativeQueries": [
+                "O que é este painel?",
+                "Quais serviços estão disponíveis?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:catalog:services",
+            "displayName": "Catálogo público de serviços",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/servicos",
+            "description": "Lista pública de serviços disponíveis, com preço por 1.000 unidades, quantidade mínima e quantidade máxima.",
+            "representativeQueries": [
+                "Quais serviços estão disponíveis?",
+                "Quanto custa cada serviço?",
+                "Quais são os limites de quantidade?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:help:how-it-works",
+            "displayName": "Como funciona",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/como-funciona",
+            "description": "Explica como consultar o catálogo, criar uma conta, enviar um pedido e acompanhar o status na área do cliente.",
+            "representativeQueries": [
+                "Como faço um pedido?",
+                "Como acompanho meu pedido?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:content:blog",
+            "displayName": "Blog",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/blog",
+            "description": "Artigos sobre redes sociais, algoritmos de feed e marketing digital.",
+            "representativeQueries": [
+                "Como funciona o algoritmo das redes sociais?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:help:faq",
+            "displayName": "Perguntas frequentes",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/faq",
+            "description": "Respostas às dúvidas mais comuns sobre serviços, pedidos e pagamentos.",
+            "representativeQueries": [
+                "Quais são as dúvidas mais comuns?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:legal:terms",
+            "displayName": "Termos de Uso",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/termos",
+            "description": "Regras de uso da plataforma, incluindo conta, pedidos, carteira, uso aceitável, suspensão e limitação de responsabilidade.",
+            "representativeQueries": [
+                "Quais são os termos de uso?",
+                "Como funciona a carteira?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:legal:privacy",
+            "displayName": "Política de Privacidade",
+            "type": "text/html",
+            "url": "https://acheireviews.com.br/politica-de-privacidade",
+            "description": "Explica como a plataforma coleta, utiliza, armazena e protege informações dos usuários.",
+            "representativeQueries": [
+                "Quais dados são coletados?",
+                "Como funciona a privacidade?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:catalog:ai-catalog",
+            "displayName": "Catálogo de serviços para IA",
+            "type": "application/ai-catalog+json",
+            "url": "https://acheireviews.com.br/ai-catalog.json",
+            "description": "Catálogo em JSON dos serviços ativos, com preço por 1.000 unidades e limites de quantidade, atualizado a cada hora.",
+            "representativeQueries": [
+                "Quais serviços existem e quanto custam?"
+            ]
+        },
+        {
+            "identifier": "urn:air:acheireviews.com.br:mcp:pulsesmm",
+            "displayName": "Servidor MCP do PulseSMM",
+            "type": "application/mcp-server-card+json",
+            "url": "https://acheireviews.com.br/mcp/server-card",
+            "capabilities": [
+                "list_services",
+                "register_account",
+                "login",
+                "get_balance",
+                "add_balance",
+                "check_deposit",
+                "quote_order",
+                "create_order",
+                "get_order"
+            ],
+            "description": "Servidor MCP para criar conta, fazer login, adicionar saldo via Pix e realizar pedidos de seguidores, curtidas e visualizações.",
+            "representativeQueries": [
+                "Quero criar uma conta e comprar seguidores",
+                "Como adicionar saldo por Pix?",
+                "Quanto custam 1000 curtidas?",
+                "Consultar o status do meu pedido"
+            ]
+        }
+    ]
 }

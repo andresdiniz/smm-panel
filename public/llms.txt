@@ -1,23 +1,39 @@
 # PulseSMM
 
-> PulseSMM é uma plataforma Pulse SMM brasileira para compra e gestão de serviços de marketing digital (seguidores, curtidas, visualizações, etc.) com automação, integração de gateways de pagamento e painel de afiliados.
+> PulseSMM (acheireviews.com.br) é um painel brasileiro de serviços de marketing digital para redes sociais: seguidores, curtidas, visualizações e outros serviços vendidos por quantidade. O cliente usa saldo pré-pago (recarga por Pix, cartão de crédito ou débito) e acompanha cada pedido. Agentes de IA podem criar conta, entrar, adicionar saldo por Pix e fazer pedidos pelo servidor MCP.
 
-PulseSMM permite que clientes criem pedidos de serviços de mídia social, acompanhem o progresso em tempo real, gerenciem carteira/saldo e participem do programa de afiliados. O site também publica um blog com dicas e tutoriais sobre SMM e marketing digital.
+## Servidor MCP para agentes
+
+- [Endpoint MCP](https://acheireviews.com.br/mcp): Streamable HTTP, JSON-RPC 2.0, somente POST, sem sessão. Ferramentas: list_services, register_account, login, get_balance, add_balance, check_deposit, quote_order, create_order, get_order.
+- [MCP Server Card](https://acheireviews.com.br/mcp/server-card): metadados de conexão do servidor MCP.
+- [AI Catalog](https://acheireviews.com.br/.well-known/ai-catalog.json): catálogo de descoberta do domínio.
+- [Manifesto ARD](https://acheireviews.com.br/.well-known/ard.json): recursos do site descritos para agentes.
+- [Catálogo de serviços em JSON](https://acheireviews.com.br/ai-catalog.json): serviços ativos com preço por 1.000 unidades e limites de quantidade.
+
+## Como um agente faz um pedido
+
+1. Chame list_services para escolher o serviço (service_id, preço por 1.000, quantidade mínima e máxima).
+2. Chame register_account (o próprio usuário precisa aceitar os termos de uso) ou login. Ambos devolvem um api_token; envie-o em Authorization: Bearer ou no argumento api_token.
+3. Chame add_balance com valor, CPF e telefone para gerar um Pix copia e cola (de R$ 10,00 a R$ 1.000,00 por recarga) e confira com check_deposit até o status ficar approved.
+4. Chame quote_order e mostre ao usuário serviço, quantidade, link e total.
+5. Só depois da confirmação do usuário, chame create_order com confirm=true e acompanhe com get_order.
 
 ## Páginas principais
 
-- [Início](https://acheireviews.com.br/): Página inicial da plataforma
-- [Serviços](https://acheireviews.com.br/servicos): Catálogo de serviços SMM disponíveis
-- [Como funciona](https://acheireviews.com.br/como-funciona): Explicação do fluxo de pedidos e entrega
-- [Blog](https://acheireviews.com.br/blog): Artigos, dicas e tutoriais sobre SMM e marketing digital
-- [Termos de uso](https://acheireviews.com.br/termos): Condições de uso da plataforma
-- [Política de privacidade](https://acheireviews.com.br/politica-de-privacidade): Tratamento de dados e privacidade
+- [Início](https://acheireviews.com.br/): apresentação da plataforma
+- [Serviços](https://acheireviews.com.br/servicos): catálogo público com preços e limites
+- [Como funciona](https://acheireviews.com.br/como-funciona): fluxo de pedidos e entrega
+- [Perguntas frequentes](https://acheireviews.com.br/faq): dúvidas sobre serviços, pedidos e pagamentos
+- [Blog](https://acheireviews.com.br/blog): artigos sobre redes sociais e marketing digital
+- [Termos de uso](https://acheireviews.com.br/termos): regras de conta, carteira, pedidos e uso aceitável
+- [Política de privacidade](https://acheireviews.com.br/politica-de-privacidade): tratamento de dados
 
-## Recursos para agentes
+## Optional
 
-- [Catálogo de recursos para IA](https://acheireviews.com.br/.well-known/ai-catalog.json): Manifesto ARD descrevendo os recursos da plataforma para agentes autônomos
+- [Sitemap](https://acheireviews.com.br/sitemap.xml): páginas, blog e serviços
+- [Sitemap de serviços](https://acheireviews.com.br/sitemap-services.xml): uma URL por serviço ativo
 
 ## Observações
 
 - Áreas de painel do cliente, carteira, pedidos, perfil e administração exigem autenticação e não são indexáveis.
-- Páginas de login, registro e recuperação de senha não são indexadas.
+- O CPF informado em add_balance serve só para emitir a cobrança e não é salvo. Pagamento com cartão é feito apenas pelo site.
