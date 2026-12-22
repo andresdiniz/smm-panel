@@ -1,0 +1,65 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Pedido rapido — {{ site_name }}{% endblock %}
+{% block stylesheets %}<link rel="stylesheet" href="{{ asset('css/guest-checkout.css') }}">{% endblock %}
+
+{% block content %}
+<section class="gc-shell">
+  <aside class="gc-intro">
+    <span class="gc-kicker"><i data-lucide="sparkles" width="15" height="15"></i> pedido sem cadastro</span>
+    <h1>Seu pedido em poucos passos.</h1>
+    <p>Escolha o serviço, informe o link e pague por Pix. Nós criamos sua conta de acompanhamento sem pedir senha.</p>
+    <ol class="gc-steps" aria-label="Etapas do pedido">
+      <li class="is-current"><b>1</b><span><strong>Monte o pedido</strong><small>Serviço, link e quantidade</small></span></li>
+      <li><b>2</b><span><strong>Informe seus dados</strong><small>Nome, e-mail e dados do Pix</small></span></li>
+      <li><b>3</b><span><strong>Pague e acompanhe</strong><small>O pedido segue após a confirmação</small></span></li>
+    </ol>
+    <p class="gc-login">Já possui conta? <a href="{{ path('app_login') }}">Entrar para usar o saldo</a></p>
+  </aside>
+
+  <div class="gc-card">
+    <header class="gc-card__head">
+      <span>Checkout seguro</span>
+      <h2>Comece seu pedido</h2>
+      <p>Você só verá o Pix depois de conferir todos os dados.</p>
+    </header>
+    <form method="post" action="{{ path('app_guest_checkout_create') }}" class="gc-form" id="guestCheckoutForm">
+      <input type="hidden" name="_token" value="{{ csrf_token('guest_checkout_create') }}">
+      <section class="gc-section">
+        <div class="gc-section__title"><span>1</span><div><h3>Detalhes do pedido</h3><p>Escolha o serviço ideal para o seu link.</p></div></div>
+        <label class="gc-label" for="guestService">Serviço</label>
+        <select name="service_id" id="guestService" class="gc-control" required>
+          <option value="">Selecione um serviço</option>
+          {% for category, services in servicesGrouped %}<optgroup label="{{ category }}">{% for service in services %}
+            <option value="{{ service.id }}" data-min="{{ service.minQty }}" data-max="{{ service.maxQty }}" data-price="{{ service.pricePerThousandCents }}">{{ service.name }}</option>
+          {% endfor %}</optgroup>{% endfor %}
+        </select>
+        <div class="gc-details" id="guestDetails" hidden><span>Mínimo <strong id="guestMin">—</strong></span><span>Máximo <strong id="guestMax">—</strong></span><span>Preço/1 mil <strong id="guestPrice">—</strong></span></div>
+        <div class="gc-two-cols">
+          <div><label class="gc-label" for="guestUrl">Link do perfil ou publicação</label><input class="gc-control" type="url" name="target_url" id="guestUrl" placeholder="https://..." required></div>
+          <div><label class="gc-label" for="guestQuantity">Quantidade</label><input class="gc-control" type="number" name="quantity" id="guestQuantity" min="1" inputmode="numeric" required></div>
+        </div>
+        <p class="gc-input-hint" id="guestQuantityHint">Selecione um serviço para ver os limites.</p>
+      </section>
+
+      <div class="gc-total" id="guestTotal" hidden><span>Valor estimado no Pix <small id="guestFee">Inclui a tarifa de processamento.</small></span><strong id="guestTotalValue">R$ 0,00</strong></div>
+
+      <section class="gc-section gc-section--identity" id="guestIdentity">
+        <div class="gc-section__title"><span>2</span><div><h3>Para onde enviamos seu acesso?</h3><p>Criaremos sua conta sem senha e enviaremos um link seguro para defini-la.</p></div></div>
+        <div class="gc-two-cols"><div><label class="gc-label" for="guestName">Seu nome</label><input class="gc-control" type="text" name="name" id="guestName" autocomplete="name" maxlength="120" required></div><div><label class="gc-label" for="guestEmail">Seu melhor e-mail</label><input class="gc-control" type="email" name="email" id="guestEmail" autocomplete="email" maxlength="180" required></div></div>
+        <div class="gc-note"><i data-lucide="shield-check" width="17" height="17"></i> Não enviamos senhas por e-mail. Você define a sua pelo link seguro.</div>
+      </section>
+
+      <section class="gc-section gc-section--payment">
+        <div class="gc-section__title"><span>3</span><div><h3>Dados para gerar o Pix</h3><p>O CPF não é armazenado; ele é usado somente pelo intermediador de pagamento.</p></div></div>
+        <div class="gc-two-cols"><div><label class="gc-label" for="guestCpf">CPF</label><input class="gc-control" type="text" name="cpf" id="guestCpf" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" required></div><div><label class="gc-label" for="guestPhone">Celular com DDD</label><input class="gc-control" type="tel" name="phone" id="guestPhone" inputmode="tel" autocomplete="tel" placeholder="(11) 99999-0000" required></div></div>
+        <label class="gc-consent"><input type="checkbox" required> <span>Li e aceito os <a href="{{ path('app_terms') }}" target="_blank">Termos</a> e a <a href="{{ path('app_privacy') }}" target="_blank">Política de Privacidade</a>.</span></label>
+      </section>
+      <button class="gc-submit" type="submit"><i data-lucide="qr-code" width="19" height="19"></i> Conferir e gerar Pix</button>
+      <p class="gc-secure"><i data-lucide="lock-keyhole" width="14" height="14"></i> Dados protegidos e pagamento processado em ambiente seguro.</p>
+    </form>
+  </div>
+</section>
+{% endblock %}
+
+{% block javascripts %}<script src="{{ asset('js/guest-checkout.js') }}" defer></script>{% endblock %}

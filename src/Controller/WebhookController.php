@@ -6,6 +6,8 @@ namespace App\Controller;
 
 use App\Billing\Exception\WebhookAuthenticationException;
 use App\Billing\GatewayRegistry;
+use App\Entity\Payment;
+use App\Service\GuestCheckoutFulfillmentService;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -27,6 +29,7 @@ class WebhookController extends AbstractController
     public function __construct(
         private readonly GatewayRegistry $registry,
         private readonly LoggerInterface $logger,
+        private readonly ?GuestCheckoutFulfillmentService $guestCheckoutFulfillment = null,
     ) {}
 
     #[Route('/{gateway}', name: 'receive', methods: ['POST'])]
@@ -39,6 +42,9 @@ class WebhookController extends AbstractController
 
         try {
             $payment = $this->registry->get($gateway)->processWebhook($request);
+            if ($payment->getStatus() === Payment::STATUS_APPROVED && $this->guestCheckoutFulfillment !== null) {
+                $this->guestCheckoutFulfillment->fulfillApprovedPayment($payment);
+            }
 
             $this->logger->info('Webhook processado.', [
                 'gateway'    => $gateway,

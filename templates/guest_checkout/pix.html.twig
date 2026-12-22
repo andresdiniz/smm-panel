@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+{% block title %}Pague seu Pix — {{ site_name }}{% endblock %}
+{% block stylesheets %}<link rel="stylesheet" href="{{ asset('css/guest-checkout.css') }}">{% endblock %}
+{% block content %}
+<section class="gp-shell" data-status-url="{{ path('app_guest_checkout_status', {id: payment.id}) }}">
+  <div class="gp-card">
+    <span class="gc-kicker"><i data-lucide="shield-check" width="15" height="15"></i> cobrança segura</span>
+    <h1>Agora é só pagar o Pix.</h1>
+    <p id="guestPixStatus">Assim que o banco confirmar, seu pedido será enviado automaticamente.</p>
+    {% if payment.qrCodeBase64 %}<img class="gp-qr" src="data:image/png;base64,{{ payment.qrCodeBase64 }}" alt="QR Code Pix" width="220" height="220">{% endif %}
+    {% if payment.pixCode %}<label class="gc-label" for="guestPixCode">Pix copia e cola</label><div class="gp-copy"><textarea id="guestPixCode" readonly rows="3">{{ payment.pixCode }}</textarea><button type="button" id="guestCopyPix">Copiar</button></div>{% endif %}
+    <div class="gp-price"><span>Total a pagar</span><strong>R$ {{ (payment.amountCents / 100)|number_format(2, ',', '.') }}</strong></div>
+    <p class="gp-help">Enviamos ao seu e-mail um link seguro para definir sua senha e acompanhar este pedido.</p>
+  </div>
+</section>
+{% endblock %}
+{% block javascripts %}<script src="{{ asset('js/guest-pix.js') }}" defer></script>{% endblock %}

@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Entity\PasswordResetRequest;
 use App\Repository\PasswordResetRequestRepository;
 use App\Repository\UserRepository;
+use App\Service\PasswordResetService;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -30,6 +31,7 @@ final class PasswordResetController extends AbstractController
         private readonly PasswordResetRequestRepository $resetRequests,
         private readonly MailerInterface $mailer,
         private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly PasswordResetService $passwordReset,
         private readonly LoggerInterface $logger,
         #[Autowire(service: 'limiter.password_reset_request_ip')]
         private readonly RateLimiterFactory $requestIpLimiter,
@@ -69,7 +71,7 @@ final class PasswordResetController extends AbstractController
             if ($this->requestEmailLimiter->create($emailKey)->consume()->isAccepted()) {
                 $user = $this->users->findOneByNormalizedEmail($email);
                 if ($user !== null && $user->isActive()) {
-                    $this->createAndSendResetRequest($user);
+                    $this->passwordReset->issueFor($user);
                 }
             }
         }

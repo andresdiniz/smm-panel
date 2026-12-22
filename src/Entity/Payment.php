@@ -38,6 +38,11 @@ class Payment
     #[ORM\JoinColumn(nullable: false)]
     private User $user;
 
+    /** Preenchido somente para compras iniciadas sem login. */
+    #[ORM\OneToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?GuestCheckout $guestCheckout = null;
+
     #[ORM\Column(length: 20)]
     private string $type;
 
@@ -83,6 +88,8 @@ class Payment
     public function getId(): ?int { return $this->id; }
     public function getUser(): User { return $this->user; }
     public function setUser(User $user): static { $this->user = $user; return $this; }
+    public function getGuestCheckout(): ?GuestCheckout { return $this->guestCheckout; }
+    public function setGuestCheckout(?GuestCheckout $checkout): static { $this->guestCheckout = $checkout; return $this; }
     public function getType(): string { return $this->type; }
     public function setType(string $type): static { $this->type = $type; return $this; }
     public function getStatus(): string { return $this->status; }

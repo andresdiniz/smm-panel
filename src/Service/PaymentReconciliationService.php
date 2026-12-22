@@ -17,6 +17,7 @@ final class PaymentReconciliationService
         private readonly EntityManagerInterface $em,
         private readonly DynamicGatewayLoader $gatewayLoader,
         private readonly MessageBusInterface $bus,
+        private readonly GuestCheckoutFulfillmentService $guestCheckoutFulfillment,
     ) {}
 
     public function reconcile(Payment $payment): string
@@ -35,6 +36,7 @@ final class PaymentReconciliationService
             }
 
             $this->bus->dispatch(new SendDepositConfirmedEmailMessage($payment->getId()));
+            $this->guestCheckoutFulfillment->fulfillApprovedPayment($payment);
 
             return 'approved';
         }

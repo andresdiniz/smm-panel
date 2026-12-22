@@ -44,6 +44,9 @@
             <a href="{{ path('app_catalog') }}" {% if app.request.attributes.get('_route') == 'app_catalog' %}aria-current="page"{% endif %}>Serviços</a>
             <a href="{{ path('app_how_it_works') }}" {% if app.request.attributes.get('_route') == 'app_how_it_works' %}aria-current="page"{% endif %}>Como funciona</a>
             <a href="{{ path('blog_index') }}" {% if app.request.attributes.get('_route') starts with 'blog_' %}aria-current="page"{% endif %}>Blog</a>
+            {% if not app.user %}
+                <a href="{{ path('app_guest_checkout_new') }}" {% if app.request.attributes.get('_route') starts with 'app_guest_checkout_' %}aria-current="page"{% endif %}>Pedir sem login</a>
+            {% endif %}
             {% if app.user %}
                 <a href="{{ path('app_order_new') }}" {% if app.request.attributes.get('_route') starts with 'app_order_' %}aria-current="page"{% endif %}>Novo pedido</a>
                 <a href="{{ path('app_wallet_index') }}" {% if app.request.attributes.get('_route') starts with 'app_wallet_' %}aria-current="page"{% endif %}>Carteira</a>
