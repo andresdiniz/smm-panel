@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="{{ asset('styles/app.css') }}">
     <link rel="stylesheet" href="{{ asset('styles/app-shell.css') }}">
     <link rel="stylesheet" href="{{ asset('styles/customer-panel.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/ux-fixes.css') }}">
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     {% block stylesheets %}{% endblock %}
@@ -40,22 +41,26 @@
             <span>{{ site_name|slice(0, 5) }}<span class="site-brand__accent">{{ site_name|slice(5) }}</span></span>
         </a>
         <nav class="site-nav" aria-label="Navegação principal">
-            <a href="{{ path('home') }}" {% if app.request.attributes.get('_route') == 'home' %}aria-current="page"{% endif %}>Início</a>
-            <a href="{{ path('app_catalog') }}" {% if app.request.attributes.get('_route') == 'app_catalog' %}aria-current="page"{% endif %}>Serviços</a>
-            <a href="{{ path('app_how_it_works') }}" {% if app.request.attributes.get('_route') == 'app_how_it_works' %}aria-current="page"{% endif %}>Como funciona</a>
-            <a href="{{ path('blog_index') }}" {% if app.request.attributes.get('_route') starts with 'blog_' %}aria-current="page"{% endif %}>Blog</a>
             {% if not app.user %}
-                <a href="{{ path('app_guest_checkout_new') }}" {% if app.request.attributes.get('_route') starts with 'app_guest_checkout_' %}aria-current="page"{% endif %}>Pedir sem login</a>
+                <a href="{{ path('home') }}" {% if currentRoute == 'home' %}aria-current="page"{% endif %}>Início</a>
             {% endif %}
-            {% if app.user %}
-                <a href="{{ path('app_order_new') }}" {% if app.request.attributes.get('_route') starts with 'app_order_' %}aria-current="page"{% endif %}>Novo pedido</a>
-                <a href="{{ path('app_wallet_index') }}" {% if app.request.attributes.get('_route') starts with 'app_wallet_' %}aria-current="page"{% endif %}>Carteira</a>
-                <a href="{{ path('support_index') }}" {% if app.request.attributes.get('_route') starts with 'support_' %}aria-current="page"{% endif %}>Suporte</a>
+            <a href="{{ path('app_catalog') }}" {% if currentRoute == 'app_catalog' %}aria-current="page"{% endif %}>Serviços</a>
+            {% if not app.user %}
+                <a href="{{ path('app_how_it_works') }}" {% if currentRoute == 'app_how_it_works' %}aria-current="page"{% endif %}>Como funciona</a>
+                <a href="{{ path('blog_index') }}" {% if currentRoute starts with 'blog_' %}aria-current="page"{% endif %}>Blog</a>
+                <a href="{{ path('app_guest_checkout_new') }}" {% if currentRoute starts with 'app_guest_checkout_' %}aria-current="page"{% endif %}>Pedir sem login</a>
+            {% else %}
+                <a href="{{ path('app_order_new') }}" {% if currentRoute in ['app_order_new', 'app_order_create'] %}aria-current="page"{% endif %}>Novo pedido</a>
+                <a href="{{ path('app_order_index') }}" {% if currentRoute in ['app_order_index', 'app_order_show'] %}aria-current="page"{% endif %}>Meus pedidos</a>
+                <a href="{{ path('app_wallet_index') }}" {% if currentRoute starts with 'app_wallet_' %}aria-current="page"{% endif %}>Carteira</a>
+                <a href="{{ path('affiliate_dashboard') }}" {% if currentRoute starts with 'affiliate_' %}aria-current="page"{% endif %}>Afiliados</a>
+                <a href="{{ path('support_index') }}" {% if currentRoute starts with 'support_' %}aria-current="page"{% endif %}>Suporte</a>
             {% endif %}
         </nav>
         <div class="site-account">
             {% if app.user %}
-                <span class="site-account__identity">{{ app.user.userIdentifier }}</span>
+                <span class="site-account__identity" title="{{ app.user.userIdentifier }}">{{ app.user.userIdentifier }}</span>
+                <a class="site-login-link" href="{{ path('app_profile') }}" {% if currentRoute starts with 'app_profile' or currentRoute starts with 'app_settings' %}aria-current="page"{% endif %}>Minha conta</a>
                 <a class="btn btn-primary" href="{{ path('app_dashboard') }}">Meu painel</a>
                 <a class="site-login-link" href="{{ path('app_logout') }}">Sair</a>
             {% else %}
@@ -80,6 +85,7 @@
             {% endif %}
             {% if app.user %}
                 <a href="{{ path('support_index') }}">Suporte</a>
+                <a href="{{ path('app_settings') }}">Alterar senha</a>
             {% endif %}
         </nav>
     </footer>

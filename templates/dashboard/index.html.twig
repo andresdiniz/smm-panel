@@ -257,59 +257,65 @@
 {% block body %}
 <main class="site-main customer-dashboard">
 
+{# ── SAUDAÇÃO ───────────────────────────────────────────────────── #}
+<div class="dash-greeting" data-reveal>
+  <h1 class="dash-greeting__title">Olá, {{ app.user.name|split(' ')|first }}</h1>
+  <p class="dash-greeting__sub">{{ app.user.userIdentifier }}</p>
+</div>
+
 {# ── KPIs ───────────────────────────────────────────────────────── #}
 <div class="kpi-grid" data-reveal>
 
   <div class="kpi card--padded">
     <div class="kpi__header">
-      <span class="kpi__label">Saldo disponível</span>
+      <span class="kpi__label" title="Valor que você pode usar agora em novos pedidos">Saldo disponível</span>
       <div class="kpi__icon kpi__icon--teal">
-        <i data-lucide="wallet" width="15" height="15"></i>
+        <i data-lucide="wallet" width="15" height="15" aria-hidden="true"></i>
       </div>
     </div>
     <div class="kpi__value">R$&thinsp;{{ (wallet.balanceCents / 100)|number_format(2, ',', '.') }}</div>
     <div class="kpi__foot">
       <a href="{{ path('app_wallet_deposit') }}" class="kpi__link">
-        Recarregar <i data-lucide="arrow-right" width="10" height="10"></i>
+        Recarregar <i data-lucide="arrow-right" width="10" height="10" aria-hidden="true"></i>
       </a>
     </div>
   </div>
 
   <div class="kpi card--padded">
     <div class="kpi__header">
-      <span class="kpi__label">Pedidos (30d)</span>
+      <span class="kpi__label" title="Pedidos criados nos últimos 30 dias">Pedidos (30 dias)</span>
       <div class="kpi__icon kpi__icon--blue">
-        <i data-lucide="shopping-cart" width="15" height="15"></i>
+        <i data-lucide="shopping-cart" width="15" height="15" aria-hidden="true"></i>
       </div>
     </div>
     <div class="kpi__value">{{ ordersCount }}</div>
     <div class="kpi__foot">
-      <a href="{{ path('app_order_new') }}" class="kpi__link">
-        Novo pedido <i data-lucide="arrow-right" width="10" height="10"></i>
+      <a href="{{ path('app_order_index') }}" class="kpi__link">
+        Ver meus pedidos <i data-lucide="arrow-right" width="10" height="10" aria-hidden="true"></i>
       </a>
     </div>
   </div>
 
   <div class="kpi card--padded">
     <div class="kpi__header">
-      <span class="kpi__label">Concluídos</span>
+      <span class="kpi__label" title="Pedidos que já foram entregues por completo">Concluídos</span>
       <div class="kpi__icon kpi__icon--green">
-        <i data-lucide="check-circle" width="15" height="15"></i>
+        <i data-lucide="check-circle" width="15" height="15" aria-hidden="true"></i>
       </div>
     </div>
     <div class="kpi__value">{{ completedCount }}</div>
     <div class="kpi__foot">
       <span class="kpi__delta kpi__delta--up">
-        <i data-lucide="trending-up" width="9" height="9"></i> pedidos ok
+        <i data-lucide="trending-up" width="9" height="9" aria-hidden="true"></i> entregues
       </span>
     </div>
   </div>
 
   <div class="kpi card--padded">
     <div class="kpi__header">
-      <span class="kpi__label">Total gasto (30d)</span>
+      <span class="kpi__label" title="Soma dos pedidos feitos nos últimos 30 dias">Total gasto (30 dias)</span>
       <div class="kpi__icon kpi__icon--gold">
-        <i data-lucide="trending-up" width="15" height="15"></i>
+        <i data-lucide="trending-up" width="15" height="15" aria-hidden="true"></i>
       </div>
     </div>
     <div class="kpi__value">R$&thinsp;{{ (totalSpentCents / 100)|number_format(2, ',', '.') }}</div>
@@ -324,22 +330,22 @@
 <div class="quick-actions" data-reveal data-delay="1">
 
   <a href="{{ path('app_order_new') }}" class="quick-action">
-    <i data-lucide="plus-circle" width="20" height="20"></i>
+    <i data-lucide="plus-circle" width="20" height="20" aria-hidden="true"></i>
     <span>Novo pedido</span>
   </a>
 
+  <a href="{{ path('app_order_index') }}" class="quick-action">
+    <i data-lucide="list-checks" width="20" height="20" aria-hidden="true"></i>
+    <span>Meus pedidos</span>
+  </a>
+
   <a href="{{ path('app_wallet_deposit') }}" class="quick-action">
-    <i data-lucide="banknote" width="20" height="20"></i>
+    <i data-lucide="banknote" width="20" height="20" aria-hidden="true"></i>
     <span>Recarregar</span>
   </a>
 
-  <a href="{{ path('app_wallet_index') }}" class="quick-action">
-    <i data-lucide="receipt-text" width="20" height="20"></i>
-    <span>Histórico</span>
-  </a>
-
   <a href="{{ path('support_index') }}" class="quick-action">
-    <i data-lucide="headset" width="20" height="20"></i>
+    <i data-lucide="headset" width="20" height="20" aria-hidden="true"></i>
     <span>Suporte</span>
   </a>
 
@@ -350,15 +356,25 @@
 
   <div class="card__head">
     <h2>
-      <i data-lucide="file-text" width="15" height="15"></i>
+      <i data-lucide="file-text" width="15" height="15" aria-hidden="true"></i>
       Pedidos recentes
     </h2>
     <div class="card__head-actions">
-      <a href="{{ path('app_order_new') }}" class="btn btn-primary btn-sm">+ Novo</a>
+      <a href="{{ path('app_order_index') }}" class="btn btn-ghost btn-sm">Ver todos</a>
     </div>
   </div>
 
   {% if recentOrders|length > 0 %}
+  {% set stLabel = {
+    'completed': 'Concluído',
+    'cancelled': 'Cancelado',
+    'refunded': 'Reembolsado',
+    'pending': 'Pendente',
+    'processing': 'Em andamento',
+    'partial': 'Parcial',
+    'inprogress': 'Em andamento',
+    'in_progress': 'Em andamento'
+  } %}
   <div class="table-wrap" style="border:none;border-radius:0;box-shadow:none">
     <table class="data-table">
       <colgroup>
@@ -375,12 +391,12 @@
         <tr>
           <th>#</th>
           <th>Serviço</th>
-          <th>URL</th>
+          <th>Link</th>
           <th style="text-align:right">Qtd</th>
           <th style="text-align:right">Valor</th>
           <th style="text-align:center">Status</th>
           <th style="text-align:right">Data</th>
-          <th></th>
+          <th><span class="sr-only">Ações</span></th>
         </tr>
       </thead>
       <tbody>
@@ -396,7 +412,7 @@
           <td class="col-url">
             <a href="{{ order.targetUrl }}" target="_blank" rel="noopener noreferrer"
                class="url-cell" title="{{ order.targetUrl }}">
-              {{ order.targetUrl }}
+              {{ order.targetUrl|replace({'https://': '', 'http://': '', 'www.': ''})|trim('/', 'right') }}
             </a>
           </td>
 
@@ -421,16 +437,16 @@
               'in_progress': 'badge--processing'
             } %}
             <span class="badge {{ stClass[st] ?? 'badge--processing' }}">
-              {{ order.status|replace({'_':' '})|capitalize }}
+              {{ stLabel[st] ?? (order.status|replace({'_':' '})|capitalize) }}
             </span>
           </td>
 
           <td class="cell-muted col-date" style="white-space:nowrap;text-align:right">
-            {{ order.createdAt|date('d/m/y') }}
+            {{ order.createdAt|date('d/m/Y') }}
           </td>
 
           <td class="col-act">
-            <a href="{{ path('app_order_show', {id: order.id}) }}" class="btn btn-ghost btn-sm">Ver</a>
+            <a href="{{ path('app_order_show', {id: order.id}) }}" class="btn btn-ghost btn-sm" aria-label="Ver detalhes do pedido {{ order.id }}">Ver</a>
           </td>
         </tr>
         {% endfor %}
@@ -439,20 +455,17 @@
   </div>
 
   <div class="card__foot">
-    <span class="card__foot-info">Mostrando {{ recentOrders|length }} pedidos recentes</span>
+    <span class="card__foot-info">Mostrando {{ recentOrders|length }} {{ recentOrders|length == 1 ? 'pedido recente' : 'pedidos recentes' }}</span>
     <div class="pagination">
       <a href="{{ path('app_order_index') }}" class="page-btn">
-        Ver todos <i data-lucide="arrow-right" width="10" height="10"></i>
-      </a>
-      <a href="{{ path('app_order_new') }}" class="page-btn">
-        Novo pedido <i data-lucide="plus" width="10" height="10"></i>
+        Ver todos <i data-lucide="arrow-right" width="10" height="10" aria-hidden="true"></i>
       </a>
     </div>
   </div>
 
   {% else %}
   <div class="empty-state">
-    <i data-lucide="inbox" width="40" height="40"></i>
+    <i data-lucide="inbox" width="40" height="40" aria-hidden="true"></i>
     <h3>Nenhum pedido ainda</h3>
     <p>Crie seu primeiro pedido e acompanhe o resultado aqui.</p>
     <a href="{{ path('app_order_new') }}" class="btn btn-primary" style="margin-top:8px">Criar pedido</a>

@@ -132,7 +132,8 @@
     }
 
     qty.min = min; qty.max = max;
-    if (!qty.value || parseInt(qty.value, 10) < min) qty.value = min;
+    // Preenche o m\u00ednimo s\u00f3 quando o campo est\u00e1 vazio; n\u00e3o reescreve o que a pessoa est\u00e1 digitando.
+    if (!qty.value) qty.value = min;
     const q = parseInt(qty.value || 0, 10);
     hint.textContent = 'M\u00edn: ' + fmt(min) + '  \u00b7  M\u00e1x: ' + fmt(max);
 
@@ -162,6 +163,20 @@
   sel.addEventListener('change', update);
   qty.addEventListener('input',  update);
   search.addEventListener('input', rebuild);
+
+  // Ao sair do campo, ajusta para o limite mais pr\u00f3ximo e avisa a pessoa.
+  qty.addEventListener('change', function(){
+    const opt = sel.options[sel.selectedIndex];
+    const min = parseInt(opt.dataset.min || 0, 10);
+    const max = parseInt(opt.dataset.max || 0, 10);
+    if (!min) return;
+    const q = parseInt(qty.value || 0, 10);
+    if (q >= min && q <= max) return;
+    const tooLow = q < min;
+    qty.value = tooLow ? min : max;
+    update();
+    hint.textContent = 'Quantidade ajustada para o ' + (tooLow ? 'm\u00ednimo' : 'm\u00e1ximo') + ' do servi\u00e7o (' + fmt(qty.value) + '). ' + hint.textContent;
+  });
 
   renderChips();
   rebuild();

@@ -1,0 +1,75 @@
+/* Correções de UX da auditoria de 22/12/2026 */
+
+/* Pedir sem login: o container de 1120px não tinha margem lateral em telas menores */
+.gc-shell,
+.gp-shell {
+  box-sizing: border-box;
+  padding-inline: clamp(16px, 4vw, 32px);
+}
+.gc-shell > * { min-width: 0; }
+
+/* Alvos de toque de 44px nos links pequenos */
+.site-login-link,
+.site-footer a,
+.cookie-preferences-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.site-account__identity {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Foco visível para navegação por teclado */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--primary, #087f86);
+  outline-offset: 2px;
+}
+
+/* Tabelas largas rolam dentro do próprio quadro, sem estourar a página */
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* Saudação do dashboard */
+.dash-greeting { margin: 0 0 20px; }
+.dash-greeting__title { margin: 0; font-size: clamp(1.25rem, 1rem + 1vw, 1.7rem); letter-spacing: -.03em; color: var(--text); }
+.dash-greeting__sub { margin: 4px 0 0; font-size: .85rem; color: var(--text-2, var(--text-3)); }
+
+/* Janela de confirmação do pedido */
+.on-confirm {
+  width: min(92vw, 480px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg, 0 20px 50px rgba(0, 0, 0, .35));
+}
+.on-confirm::backdrop { background: rgba(0, 0, 0, .55); }
+.on-confirm__box { display: grid; gap: 14px; padding: 24px; margin: 0; }
+.on-confirm__box h2 { margin: 0; font-size: 1.2rem; letter-spacing: -.02em; }
+.on-confirm__list { margin: 0; display: grid; gap: 8px; }
+.on-confirm__list > div { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.on-confirm__list dt { color: var(--text-3); font-size: .85rem; }
+.on-confirm__list dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.on-confirm__desc,
+.on-confirm__note { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--text-2, var(--text-3)); }
+.on-confirm__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.on-confirm__btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.on-confirm__btn--primary { background: var(--primary, #087f86); border-color: transparent; color: #fff; }
