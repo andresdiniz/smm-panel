@@ -73,3 +73,31 @@ textarea:focus-visible {
   cursor: pointer;
 }
 .on-confirm__btn--primary { background: var(--primary, #087f86); border-color: transparent; color: #fff; }
+
+/* Siglas dos serviços: chips no card e glossário */
+.service-terms { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.service-terms li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+  font-size: .78rem;
+  color: var(--text-2, var(--text));
+}
+.service-terms abbr { font-weight: 800; text-decoration: none; color: var(--primary, #087f86); cursor: help; }
+.service-refill--none { color: var(--text-3); }
+
+.service-glossary { margin-top: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.service-glossary summary { cursor: pointer; padding: 12px 16px; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.service-glossary dl { margin: 0; padding: 0 16px 14px; display: grid; gap: 10px; }
+.service-glossary dt { font-weight: 700; font-size: .9rem; }
+.service-glossary dd { margin: 2px 0 0; font-size: .85rem; line-height: 1.5; color: var(--text-2, var(--text-3)); }
+
+.service-facts { margin: 0; display: grid; gap: 12px; }
+.service-facts > div { display: grid; gap: 2px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.service-facts > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.service-facts dt { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.service-facts dd { margin: 0; line-height: 1.55; }

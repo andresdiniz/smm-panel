@@ -8,6 +8,7 @@
 {% endblock %}
 
 {% block body %}
+{% set terms = service.name|service_terms %}
 <main class="public-page service-page" id="main-content">
     <nav class="service-breadcrumb" aria-label="Você está em">
         <a href="{{ path('home') }}">Início</a>
@@ -24,20 +25,55 @@
                     <p class="service-category">{{ service.category }}</p>
                 {% endif %}
                 <h1>{{ service.name }}</h1>
+                {% include 'partials/service_terms.html.twig' with {name: service.name} only %}
                 <p class="service-lead">{{ service.description ?: 'Serviço disponível no ' ~ site_name ~ ' para aumentar sua presença nas redes sociais.' }}</p>
                 <ul class="service-badges">
                     <li>Sem pedir senha</li>
                     <li>Acompanhamento em tempo real</li>
-                    {% if service.refillSupported is same as(true) %}<li>Refil disponível</li>{% endif %}
+                    {% if service.refillSupported is same as(true) %}<li>Reposição disponível</li>{% endif %}
                 </ul>
             </header>
+
+            <section class="service-card">
+                <h2>Detalhes do serviço</h2>
+                <dl class="service-facts">
+                    <div><dt>Quantidade</dt><dd>De {{ service.minQty|number_format(0, ',', '.') }} a {{ service.maxQty|number_format(0, ',', '.') }} unidades</dd></div>
+                    <div><dt>Preço</dt><dd>R$ {{ (service.pricePerThousandCents / 100)|number_format(2, ',', '.') }} por 1.000 unidades</dd></div>
+                    <div><dt>Reposição</dt><dd>{% if service.refillSupported is same as(true) %}Disponível{% elseif service.refillSupported is same as(false) %}Não disponível{% else %}Não informada para este serviço{% endif %}</dd></div>
+                    <div><dt>Prazo de entrega</dt><dd>Varia conforme o serviço, a quantidade e a fila de processamento. Depois do pedido, você acompanha as quantidades inicial, entregue e restante.</dd></div>
+                    <div><dt>O que você precisa</dt><dd>Um link público do perfil ou da publicação. Não pedimos senha de redes sociais.</dd></div>
+                </dl>
+            </section>
+
+            <section class="service-card">
+                <h2>Queda e reposição</h2>
+                {% if service.refillSupported is same as(true) %}
+                    <p>Este serviço informa reposição. Se a quantidade cair dentro do prazo indicado no nome (por exemplo, R30 para 30 dias), peça a reposição pelo painel ou pelo suporte, informando o número do pedido.</p>
+                {% elseif service.refillSupported is same as(false) %}
+                    <p>Este serviço não tem reposição: se a quantidade cair depois da entrega, ela não é reposta.</p>
+                {% else %}
+                    <p>A reposição não foi informada para este serviço. Em caso de dúvida, fale com o suporte antes de pedir.</p>
+                {% endif %}
+                <p>Queda é a perda de parte das unidades depois da entrega. Ela pode acontecer em qualquer serviço de redes sociais.</p>
+            </section>
+
+            {% if terms|length > 0 %}
+            <section class="service-card">
+                <h2>Siglas no nome deste serviço</h2>
+                <dl class="service-facts">
+                    {% for term in terms %}
+                        <div><dt>{{ term.code }} — {{ term.label }}</dt><dd>{{ term.meaning }}</dd></div>
+                    {% endfor %}
+                </dl>
+            </section>
+            {% endif %}
 
             <section class="service-card">
                 <h2>Como funciona</h2>
                 <ol class="service-steps">
                     <li><strong>Escolha a quantidade</strong><span>Dentro dos limites do serviço.</span></li>
                     <li><strong>Informe o link público</strong><span>Perfil ou publicação.</span></li>
-                    <li><strong>Confirme o pedido</strong><span>Pague com saldo da carteira.</span></li>
+                    <li><strong>Confirme o pedido</strong><span>Pague por Pix sem login ou com o saldo da carteira.</span></li>
                     <li><strong>Acompanhe o status</strong><span>Na área do cliente.</span></li>
                 </ol>
             </section>
@@ -70,9 +106,10 @@
             {% if app.user %}
                 <a class="btn btn-primary service-cta" href="{{ path('app_order_new', {service: service.id}) }}">Criar pedido</a>
             {% else %}
-                <a class="btn btn-primary service-cta" href="{{ path('app_register') }}">Criar conta e contratar</a>
-                <a class="btn btn-secondary service-cta" href="{{ path('app_login') }}">Já tenho conta</a>
-                <p class="service-buy__note">Cadastro grátis. Você só paga ao confirmar um pedido.</p>
+                <a class="btn btn-primary service-cta" href="{{ path('app_guest_checkout_new') }}">Pedir com Pix, sem login</a>
+                <a class="btn btn-secondary service-cta" href="{{ path('app_register') }}">Criar conta</a>
+                <a class="btn btn-ghost service-cta" href="{{ path('app_login') }}">Já tenho conta</a>
+                <p class="service-buy__note">Você só paga ao confirmar um pedido.</p>
             {% endif %}
         </aside>
     </div>

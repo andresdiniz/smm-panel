@@ -1,0 +1,8 @@
+{% set terms = name|service_terms %}
+{% if terms|length > 0 %}
+<ul class="service-terms" aria-label="Significado das siglas do nome">
+    {% for term in terms %}
+        <li><abbr title="{{ term.meaning }}">{{ term.code }}</abbr> <span>{{ term.label }}</span></li>
+    {% endfor %}
+</ul>
+{% endif %}
