@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Security\Http\LoginLink;
 
+use Psr\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RequestContext;
@@ -29,6 +30,8 @@ use Symfony\Component\Security\Http\ParameterBagUtils;
  */
 final class LoginLinkHandler implements LoginLinkHandlerInterface
 {
+    private const RESERVED_PARAMETERS = ['user', 'expires', 'hash', 'hash_parameters'];
+
     private array $options;
 
     public function __construct(
@@ -36,6 +39,7 @@ final class LoginLinkHandler implements LoginLinkHandlerInterface
         private UserProviderInterface $userProvider,
         private SignatureHasher $signatureHasher,
         array $options,
+        private ?ClockInterface $clock = null,
     ) {
         $this->options = array_merge([
             'route_name' => null,
@@ -43,15 +47,34 @@ final class LoginLinkHandler implements LoginLinkHandlerInterface
         ], $options);
     }
 
-    public function createLoginLink(UserInterface $user, ?Request $request = null, ?int $lifetime = null): LoginLinkDetails
+    /**
+     * @param array<string, \Stringable|scalar> $parameters Extra query parameters to add to the link and cover with its signature
+     */
+    public function createLoginLink(UserInterface $user, ?Request $request = null, ?int $lifetime = null, array $parameters = []): LoginLinkDetails
     {
-        $expires = time() + ($lifetime ?: $this->options['lifetime']);
-        $expiresAt = new \DateTimeImmutable('@'.$expires);
+        foreach ($parameters as $name => $value) {
+            if (!\is_string($name) || !preg_match('/^[A-Za-z0-9_.-]++$/', $name)) {
+                throw new \InvalidArgumentException(\sprintf('Login link parameter names must match "[A-Za-z0-9_.-]+", "%s" given.', $name));
+            }
+
+            if (\in_array($name, self::RESERVED_PARAMETERS, true)) {
+                throw new \InvalidArgumentException(\sprintf('Login link parameter name "%s" is reserved.', $name));
+            }
+        }
+
+        $expires = ($this->clock?->now()->getTimestamp() ?? time()) + ($lifetime ?: $this->options['lifetime']);
+        $expiresAt = \DateTimeImmutable::createFromTimestamp($expires);
+
+        if ($parameters) {
+            ksort($parameters);
+            $parameters['hash_parameters'] = implode(',', array_keys($parameters));
+        }
 
         $parameters = [
+            ...$parameters,
             'user' => $user->getUserIdentifier(),
             'expires' => $expires,
-            'hash' => $this->signatureHasher->computeSignatureHash($user, $expires),
+            'hash' => $this->signatureHasher->computeSignatureHash($user, $expires, $parameters),
         ];
 
         if ($request) {
@@ -98,16 +121,41 @@ final class LoginLinkHandler implements LoginLinkHandlerInterface
         if (!$expires = ParameterBagUtils::getRequestParameterValue($request, 'expires')) {
             throw new InvalidLoginLinkException('Missing "expires" parameter.');
         }
-        if (!\is_string($expires) || !preg_match('/^\d+$/', $expires)) {
+        if (!\is_string($expires) || !preg_match('/^\d+$/D', $expires) || false === filter_var($expires, \FILTER_VALIDATE_INT)) {
             throw new InvalidLoginLinkException('Invalid "expires" parameter.');
+        }
+        $expires = (int) $expires;
+
+        $parameters = [];
+        if (null !== $names = ParameterBagUtils::getRequestParameterValue($request, 'hash_parameters')) {
+            if (!\is_string($names)) {
+                throw new InvalidLoginLinkException('Invalid "hash_parameters" parameter.');
+            }
+
+            foreach (explode(',', $names) as $name) {
+                if (!preg_match('/^[A-Za-z0-9_.-]++$/', $name)) {
+                    throw new InvalidLoginLinkException(\sprintf('Invalid "%s" parameter.', $name));
+                }
+
+                if (null === $value = ParameterBagUtils::getRequestParameterValue($request, $name)) {
+                    throw new InvalidLoginLinkException(\sprintf('Missing "%s" parameter.', $name));
+                }
+                if (!\is_string($value)) {
+                    throw new InvalidLoginLinkException(\sprintf('Invalid "%s" parameter.', $name));
+                }
+
+                $parameters[$name] = $value;
+            }
+
+            $parameters['hash_parameters'] = $names;
         }
 
         try {
-            $this->signatureHasher->acceptSignatureHash($userIdentifier, $expires, $hash);
+            $this->signatureHasher->acceptSignatureHash($userIdentifier, $expires, $hash, $parameters);
 
             $user = $this->userProvider->loadUserByIdentifier($userIdentifier);
 
-            $this->signatureHasher->verifySignatureHash($user, $expires, $hash);
+            $this->signatureHasher->verifySignatureHash($user, $expires, $hash, $parameters);
         } catch (UserNotFoundException $e) {
             throw new InvalidLoginLinkException('User not found.', 0, $e);
         } catch (ExpiredSignatureException $e) {
@@ -115,6 +163,9 @@ final class LoginLinkHandler implements LoginLinkHandlerInterface
         } catch (InvalidSignatureException $e) {
             throw new InvalidLoginLinkException(ucfirst(str_ireplace('signature', 'login link', $e->getMessage())), 0, $e);
         }
+
+        unset($parameters['hash_parameters']);
+        $request->attributes->set('_login_link_parameters', $parameters);
 
         return $user;
     }

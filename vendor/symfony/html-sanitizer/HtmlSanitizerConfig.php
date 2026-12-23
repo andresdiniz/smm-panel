@@ -106,6 +106,7 @@ class HtmlSanitizerConfig
         $this->attributeSanitizers = [
             new Visitor\AttributeSanitizer\UrlAttributeSanitizer(),
             new Visitor\AttributeSanitizer\MetaRefreshAttributeSanitizer(),
+            new Visitor\AttributeSanitizer\LinkTargetAttributeSanitizer(),
         ];
     }
 
@@ -135,12 +136,7 @@ class HtmlSanitizerConfig
             array_keys(W3CReference::BODY_ELEMENTS)
         );
 
-        $clone = clone $this;
-        foreach ($elements as $element) {
-            $clone = $clone->allowElement($element, '*');
-        }
-
-        return $clone;
+        return $this->allowElements($elements, array_fill_keys(array_keys(W3CReference::ATTRIBUTES), true));
     }
 
     /**
@@ -153,25 +149,26 @@ class HtmlSanitizerConfig
         $attributes = [];
         foreach (W3CReference::ATTRIBUTES as $attribute => $isSafe) {
             if ($isSafe) {
-                $attributes[] = $attribute;
+                $attributes[$attribute] = true;
             }
         }
 
-        $clone = clone $this;
+        $elements = [];
 
         foreach (W3CReference::HEAD_ELEMENTS as $element => $isSafe) {
             if ($isSafe) {
-                $clone = $clone->allowElement($element, $attributes);
+                $elements[] = $element;
             }
         }
 
         foreach (W3CReference::BODY_ELEMENTS as $element => $isSafe) {
             if ($isSafe) {
-                $clone = $clone->allowElement($element, $attributes);
+                $elements[] = $element;
             }
         }
 
-        return $clone;
+        // Browsers merge the attributes of html and body into the elements of the page, so only their content is kept
+        return $this->allowElements($elements, $attributes)->allowElements(['map'], $attributes + ['name' => true])->blockElement('html')->blockElement('body');
     }
 
     /**
@@ -236,6 +233,9 @@ class HtmlSanitizerConfig
      *
      * All other hosts will be dropped. By default all hosts are allowed
      * ($allowMediaHosts = null).
+     *
+     * When a list is given, data URLs are dropped as well from the elements that
+     * load a document or a stylesheet: embed, frame, iframe, link, object and portal.
      *
      * @param list<string>|null $allowMediaHosts
      */
@@ -549,5 +549,21 @@ class HtmlSanitizerConfig
     public function getAttributeSanitizers(): array
     {
         return $this->attributeSanitizers;
+    }
+
+    /**
+     * @param list<string>        $elements
+     * @param array<string, true> $attributes
+     */
+    private function allowElements(array $elements, array $attributes): static
+    {
+        $clone = clone $this;
+
+        foreach ($elements as $element) {
+            unset($clone->blockedElements[$element], $clone->droppedElements[$element]);
+            $clone->allowedElements[$element] = $attributes;
+        }
+
+        return $clone;
     }
 }

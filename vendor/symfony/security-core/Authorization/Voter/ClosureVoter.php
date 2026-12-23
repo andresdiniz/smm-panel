@@ -15,6 +15,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
+use Symfony\Component\Security\Core\Authorization\NestedAuthorizationChecker;
 use Symfony\Component\Security\Core\Authorization\TokenAuthorizationChecker;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Security\Http\Attribute\IsGrantedContext;
@@ -47,10 +48,9 @@ final class ClosureVoter implements CacheableVoterInterface
 
     public function vote(TokenInterface $token, mixed $subject, array $attributes, ?Vote $vote = null): int
     {
-        $authorizationChecker = $this->accessDecisionManager ? new TokenAuthorizationChecker($token, $this->accessDecisionManager, $this->authorizationChecker, $this->tokenStorage) : $this->authorizationChecker;
-        $context = new IsGrantedContext($token, $token->getUser(), $authorizationChecker);
         $failingClosures = [];
         $result = VoterInterface::ACCESS_ABSTAIN;
+        $reAuthenticationAttribute = null;
         foreach ($attributes as $attribute) {
             if (!$attribute instanceof \Closure) {
                 continue;
@@ -58,17 +58,31 @@ final class ClosureVoter implements CacheableVoterInterface
 
             $name = (new \ReflectionFunction($attribute))->name;
             $result = VoterInterface::ACCESS_DENIED;
-            if ($attribute($context, $subject)) {
-                $vote?->addReason(\sprintf('Closure %s returned true.', $name));
+            $authorizationChecker = new NestedAuthorizationChecker($this->accessDecisionManager ? new TokenAuthorizationChecker($token, $this->accessDecisionManager, $this->authorizationChecker, $this->tokenStorage) : $this->authorizationChecker, $vote);
+
+            if ($attribute(new IsGrantedContext($token, $token->getUser(), $authorizationChecker), $subject)) {
+                if ($vote) {
+                    $authorizationChecker->addReasons($vote, true);
+                    $vote->addReason(\sprintf('Closure %s returned true.', $name));
+                }
 
                 return VoterInterface::ACCESS_GRANTED;
             }
 
+            if ($vote) {
+                $authorizationChecker->addReasons($vote, false);
+            }
+
             $failingClosures[] = $name;
+            $reAuthenticationAttribute ??= $authorizationChecker->reAuthenticationAttribute;
         }
 
         if ($failingClosures) {
             $vote?->addReason(\sprintf('Closure%s %s returned false.', 1 < \count($failingClosures) ? 's' : '', implode(', ', $failingClosures)));
+        }
+
+        if (null !== $reAuthenticationAttribute) {
+            $vote?->requestReAuthentication($reAuthenticationAttribute);
         }
 
         return $result;

@@ -25,6 +25,7 @@ use Symfony\Component\Security\Http\HttpUtils;
 use Symfony\Component\Security\Http\LoginLink\Exception\InvalidLoginLinkAuthenticationException;
 use Symfony\Component\Security\Http\LoginLink\Exception\InvalidLoginLinkExceptionInterface;
 use Symfony\Component\Security\Http\LoginLink\LoginLinkHandlerInterface;
+use Symfony\Component\Security\Http\SecurityRequestAttributes;
 
 /**
  * @author Ryan Weaver <ryan@symfonycasts.com>
@@ -45,14 +46,31 @@ final class LoginLinkAuthenticator extends AbstractAuthenticator implements Inte
 
     public function supports(Request $request): ?bool
     {
-        return ($this->options['check_post_only'] ? $request->isMethod('POST') : true)
-            && $this->httpUtils->checkRequestPath($request, $this->options['check_route']);
+        $reasons = $request->attributes->get(SecurityRequestAttributes::UNSUPPORTED_REASONS);
+
+        if ($this->options['check_post_only'] && !$request->isMethod('POST')) {
+            $reasons?->add(\sprintf('the request method is "%s", and the "check_post_only" option requires POST', $request->getMethod()));
+
+            return false;
+        }
+
+        if (!$this->httpUtils->checkRequestPath($request, $this->options['check_route'])) {
+            $reasons?->add(\sprintf('the request path "%s" does not match the "check_route" option "%s"', $request->getPathInfo(), $this->options['check_route']));
+
+            return false;
+        }
+
+        return true;
     }
 
     public function authenticate(Request $request): Passport
     {
-        if (!$username = $request->query->get('user') ?? (!\in_array($request->getMethod(), ['GET', 'HEAD'], true) ? $request->request->get('user') : null)) {
+        $username = $request->query->get('user') ?? (!\in_array($request->getMethod(), ['GET', 'HEAD'], true) ? $request->request->get('user') : null);
+        if ('' === ($username ?? '')) {
             throw new InvalidLoginLinkAuthenticationException('Missing user from link.');
+        }
+        if (!\is_string($username)) {
+            throw new InvalidLoginLinkAuthenticationException('Invalid user from link.');
         }
 
         $userBadge = new UserBadge($username, function () use ($request) {

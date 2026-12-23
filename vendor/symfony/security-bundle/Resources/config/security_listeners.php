@@ -32,6 +32,7 @@ return static function (ContainerConfigurator $container) {
     $container->services()
 
         ->set('security.channel_listener', ChannelListener::class)
+            ->share(false)
             ->args([
                 service('security.access_map'),
                 service('logger')->nullOnInvalid(),
@@ -96,6 +97,7 @@ return static function (ContainerConfigurator $container) {
 
         ->set('security.authentication.custom_success_handler', CustomAuthenticationSuccessHandler::class)
             ->abstract()
+            ->lazy()
             ->args([
                 abstract_arg('The custom success handler service'),
                 [], // Options
@@ -112,6 +114,7 @@ return static function (ContainerConfigurator $container) {
 
         ->set('security.authentication.custom_failure_handler', CustomAuthenticationFailureHandler::class)
             ->abstract()
+            ->lazy()
             ->args([
                 abstract_arg('The custom failure handler service'),
                 [], // Options
@@ -124,6 +127,7 @@ return static function (ContainerConfigurator $container) {
                 service('security.http_utils'),
                 [], // Options
                 service('logger')->nullOnInvalid(),
+                null,
             ])
             ->tag('monolog.logger', ['channel' => 'security'])
 
@@ -139,6 +143,7 @@ return static function (ContainerConfigurator $container) {
                 service('security.access.denied_handler')->nullOnInvalid(),
                 service('logger')->nullOnInvalid(),
                 false, // Stateless
+                null, // Re-authentication entry point
             ])
             ->tag('monolog.logger', ['channel' => 'security'])
 
@@ -157,6 +162,11 @@ return static function (ContainerConfigurator $container) {
                 false, // Stateless
                 service('router')->nullOnInvalid(),
                 abstract_arg('Target Route'),
+                service('security.http_utils'),
+                null, // Path
+                null, // CSRF Token Manager
+                '_csrf_token', // CSRF Parameter
+                'switch_user', // CSRF Token ID
             ])
             ->tag('monolog.logger', ['channel' => 'security'])
 

@@ -11,24 +11,29 @@
 
 namespace Symfony\Component\Messenger\Command;
 
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\DatePoint;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Completion\CompletionInput;
 use Symfony\Component\Console\Completion\CompletionSuggestions;
+use Symfony\Component\Console\Exception\RuntimeException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\Dumper;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ChoiceQuestion;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\ErrorHandler\Exception\FlattenException;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\InvalidArgumentException;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Failure\FailedMessageFilter;
+use Symfony\Component\Messenger\Failure\FailedMessageRepository;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\MessageDecodingFailedStamp;
+use Symfony\Component\Messenger\Stamp\NonSendableStampInterface;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
-use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
-use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
-use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
-use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\VarDumper\Caster\Caster;
 use Symfony\Component\VarDumper\Caster\TraceStub;
@@ -46,27 +51,25 @@ abstract class AbstractFailedMessagesCommand extends Command
 {
     protected const DEFAULT_TRANSPORT_OPTION = 'choose';
 
+    protected FailedMessageRepository $repository;
+
     public function __construct(
-        private ?string $globalFailureReceiverName,
+        ?string $globalFailureReceiverName,
         /**
-         * @var ServiceProviderInterface<ReceiverInterface>
+         * @var ServiceProviderInterface<\Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface>
          */
         protected ServiceProviderInterface $failureTransports,
         protected ?PhpSerializer $phpSerializer = null,
+        private ?ClockInterface $clock = null,
     ) {
         parent::__construct();
+
+        $this->repository = new FailedMessageRepository($failureTransports, $globalFailureReceiverName, $phpSerializer);
     }
 
     protected function getGlobalFailureReceiverName(): ?string
     {
-        return $this->globalFailureReceiverName;
-    }
-
-    protected function getMessageId(Envelope $envelope): mixed
-    {
-        $stamp = $envelope->last(TransportMessageIdStamp::class);
-
-        return $stamp?->getId();
+        return $this->repository->getGlobalTransportName();
     }
 
     protected function displaySingleMessage(Envelope $envelope, SymfonyStyle $io, ?SymfonyStyle $errorIo = null): void
@@ -80,11 +83,11 @@ abstract class AbstractFailedMessagesCommand extends Command
         $lastMessageDecodingFailed = MessageDecodingFailedException::class === $messageClass || $envelope->last(MessageDecodingFailedStamp::class);
 
         $rows = [
-            ['Class', $messageClass],
+            ['Class', OutputFormatter::escape($messageClass)],
         ];
 
-        if (null !== $id = $this->getMessageId($envelope)) {
-            $rows[] = ['Message Id', $id];
+        if (null !== $id = FailedMessageRepository::getMessageId($envelope)) {
+            $rows[] = ['Message Id', OutputFormatter::escape((string) $id)];
         }
 
         if (!$sentToFailureTransportStamp = $envelope->last(SentToFailureTransportStamp::class)) {
@@ -92,10 +95,10 @@ abstract class AbstractFailedMessagesCommand extends Command
         } else {
             $rows = array_merge($rows, [
                 ['Failed at', $envelope->last(RedeliveryStamp::class)?->getRedeliveredAt()->format('Y-m-d H:i:s') ?? ''],
-                ['Error', $lastErrorDetailsStamp?->getExceptionMessage() ?? ''],
-                ['Error Code', $lastErrorDetailsStamp?->getExceptionCode() ?? ''],
-                ['Error Class', $lastErrorDetailsStamp?->getExceptionClass() ?? '(unknown)'],
-                ['Transport', $sentToFailureTransportStamp->getOriginalReceiverName()],
+                ['Error', OutputFormatter::escape($lastErrorDetailsStamp?->getExceptionMessage() ?? '')],
+                ['Error Code', OutputFormatter::escape((string) ($lastErrorDetailsStamp?->getExceptionCode() ?? ''))],
+                ['Error Class', OutputFormatter::escape($lastErrorDetailsStamp?->getExceptionClass() ?? '(unknown)')],
+                ['Transport', OutputFormatter::escape((string) $sentToFailureTransportStamp->getOriginalReceiverName())],
             ]);
         }
 
@@ -114,10 +117,13 @@ abstract class AbstractFailedMessagesCommand extends Command
                 $errorIo->error('The message could not be decoded. See below an APPROXIMATIVE representation of the class.');
             }
             $dump = new Dumper($io, null, $this->createCloner());
-            $io->writeln($dump($envelope->getMessage()));
+            $io->writeln($dump($envelope->getMessage()), OutputInterface::OUTPUT_RAW);
+            $io->title('Stamps:');
+            $stamps = array_merge([], ...array_values($envelope->withoutStampsOfType(NonSendableStampInterface::class)->withoutAll(ErrorDetailsStamp::class)->all()));
+            $io->writeln($stamps ? $dump($stamps) : '(no data)', OutputInterface::OUTPUT_RAW);
             $io->title('Exception:');
             $flattenException = $lastErrorDetailsStamp?->getFlattenException();
-            $io->writeln(null === $flattenException ? '(no data)' : $dump($flattenException));
+            $io->writeln(null === $flattenException ? '(no data)' : $dump($flattenException), OutputInterface::OUTPUT_RAW);
         } else {
             if ($lastMessageDecodingFailed) {
                 $errorIo->error('The message could not be decoded.');
@@ -126,28 +132,48 @@ abstract class AbstractFailedMessagesCommand extends Command
         }
     }
 
-    protected function printPendingMessagesMessage(ReceiverInterface $receiver, SymfonyStyle $io): void
+    protected function printPendingMessagesMessage(?string $failureTransportName, SymfonyStyle $io): void
     {
-        if ($receiver instanceof MessageCountAwareInterface) {
-            if (1 === $receiver->getMessageCount()) {
-                $io->writeln('There is <info>1</info> message pending in the failure transport.');
-            } else {
-                $io->writeln(\sprintf('There are <info>%d</info> messages pending in the failure transport.', $receiver->getMessageCount()));
-            }
+        if (null === $count = $this->repository->count($failureTransportName)) {
+            return;
+        }
+
+        if (1 === $count) {
+            $io->writeln('There is <info>1</info> message pending in the failure transport.');
+        } else {
+            $io->writeln(\sprintf('There are <info>%d</info> messages pending in the failure transport.', $count));
         }
     }
 
-    protected function getReceiver(?string $name = null): ReceiverInterface
+    /**
+     * @param bool $hasIds Whether explicit message ids were given, which the filters cannot be combined with
+     */
+    protected function getFilter(InputInterface $input, bool $hasIds): FailedMessageFilter
     {
-        if (null === $name ??= $this->globalFailureReceiverName) {
-            throw new InvalidArgumentException(\sprintf('No default failure transport is defined. Available transports are: "%s".', implode('", "', array_keys($this->failureTransports->getProvidedServices()))));
+        $filter = new FailedMessageFilter(
+            $input->getOption('class-filter'),
+            $this->getDateOption($input, 'failed-after'),
+            $this->getDateOption($input, 'failed-before'),
+        );
+
+        if ($hasIds && !$filter->isEmpty()) {
+            throw new RuntimeException('You cannot specify message ids when using the "--class-filter", "--failed-after" or "--failed-before" options.');
         }
 
-        if (!$this->failureTransports->has($name)) {
-            throw new InvalidArgumentException(\sprintf('The "%s" failure transport was not found. Available transports are: "%s".', $name, implode('", "', array_keys($this->failureTransports->getProvidedServices()))));
+        return $filter;
+    }
+
+    private function getDateOption(InputInterface $input, string $option): ?\DateTimeImmutable
+    {
+        if (null === $value = $input->getOption($option)) {
+            return null;
         }
 
-        return $this->failureTransports->get($name);
+        try {
+            return new DatePoint($value, null, $this->clock?->now() ?? \DateTimeImmutable::createFromTimestamp(microtime(true))->setTimezone(new \DateTimeZone(date_default_timezone_get())));
+        } catch (\DateMalformedStringException $e) {
+            throw new InvalidArgumentException(\sprintf('The value of the "--%s" option is not a valid date: "%s".', $option, $value), previous: $e);
+        }
     }
 
     private function createCloner(): ?ClonerInterface
@@ -175,13 +201,13 @@ abstract class AbstractFailedMessagesCommand extends Command
 
     protected function printWarningAvailableFailureTransports(SymfonyStyle $io, ?string $failureTransportName): void
     {
-        $failureTransports = array_keys($this->failureTransports->getProvidedServices());
+        $failureTransports = $this->repository->getTransportNames();
         $failureTransportsCount = \count($failureTransports);
         if ($failureTransportsCount > 1) {
             $io->writeln([
-                \sprintf('> Loading messages from the <info>global</info> failure transport <info>%s</info>.', $failureTransportName),
+                \sprintf('> Loading messages from the <info>global</info> failure transport <info>%s</info>.', OutputFormatter::escape((string) $failureTransportName)),
                 '> To use a different failure transport, pass <info>--transport=</info>.',
-                \sprintf('> Available failure transports are: <info>%s</info>', implode(', ', $failureTransports)),
+                \sprintf('> Available failure transports are: <info>%s</info>', implode(', ', array_map(OutputFormatter::escape(...), $failureTransports))),
                 "\n",
             ]);
         }
@@ -189,7 +215,7 @@ abstract class AbstractFailedMessagesCommand extends Command
 
     protected function interactiveChooseFailureTransport(SymfonyStyle $io): string
     {
-        $failedTransports = array_keys($this->failureTransports->getProvidedServices());
+        $failedTransports = $this->repository->getTransportNames();
         $question = new ChoiceQuestion('Select failed transport:', $failedTransports, 0);
         $question->setMultiselect(false);
 
@@ -199,7 +225,7 @@ abstract class AbstractFailedMessagesCommand extends Command
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
     {
         if ($input->mustSuggestOptionValuesFor('transport')) {
-            $suggestions->suggestValues(array_keys($this->failureTransports->getProvidedServices()));
+            $suggestions->suggestValues($this->repository->getTransportNames());
 
             return;
         }
@@ -207,15 +233,14 @@ abstract class AbstractFailedMessagesCommand extends Command
         if ($input->mustSuggestArgumentValuesFor('id')) {
             $transport = $input->getOption('transport');
             $transport = self::DEFAULT_TRANSPORT_OPTION === $transport ? $this->getGlobalFailureReceiverName() : $transport;
-            $receiver = $this->getReceiver($transport);
 
-            if (!$receiver instanceof ListableReceiverInterface) {
+            if (!$this->repository->supportsListing($transport)) {
                 return;
             }
 
             $ids = [];
-            foreach ($receiver->all(50) as $envelope) {
-                $ids[] = $this->getMessageId($envelope);
+            foreach ($this->repository->all($transport, limit: 50) as $envelope) {
+                $ids[] = FailedMessageRepository::getMessageId($envelope);
             }
             $suggestions->suggestValues($ids);
         }

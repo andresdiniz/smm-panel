@@ -30,39 +30,103 @@ use Symfony\Component\Security\Http\AccessToken\AccessTokenHandlerInterface;
 use Symfony\Component\Security\Http\AccessToken\Oidc\Exception\InvalidSignatureException;
 use Symfony\Component\Security\Http\AccessToken\Oidc\Exception\MissingClaimException;
 use Symfony\Component\Security\Http\Authenticator\FallbackUserLoader;
+use Symfony\Component\Security\Http\Authenticator\Oidc\OidcJwks;
 use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
+use Symfony\Component\Security\Http\Oidc\OidcDiscovery;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * The token handler decodes and validates the token, and retrieves the user identifier from it.
  */
-final class OidcTokenHandler implements AccessTokenHandlerInterface
+final class OidcTokenHandler implements AccessTokenHandlerInterface, ResetInterface
 {
     use OidcTrait;
+
+    /**
+     * The "typ" header values RFC 9068 §4 accepts for a JWT access token.
+     */
+    private const AT_JWT_TYPES = ['at+jwt', 'application/at+jwt'];
+
     private ?JWKSet $decryptionKeyset = null;
     private ?AlgorithmManager $decryptionAlgorithms = null;
     private bool $enforceEncryption = false;
 
     private bool $enforceKeyUsageVerification = true;
+    private bool $enforceAtJwtType;
+
+    /**
+     * @var list<string>
+     */
+    private array $audiences;
+
     private ?CacheInterface $discoveryCache = null;
     private ?string $oidcConfigurationCacheKey = null;
 
     /**
-     * @var HttpClientInterface[]
+     * @var list<HttpClientInterface>
      */
     private array $discoveryClients = [];
 
+    /**
+     * The issuers that the discovery documents fetched through $discoveryClients must announce, or null to accept any allowed one.
+     *
+     * @var list<string|null>
+     */
+    private array $discoveryIssuers = [];
+
+    private bool $bindKeysToIssuers = false;
+
+    /**
+     * @var OidcDiscovery[]
+     */
+    private array $discoveries = [];
+
+    /**
+     * @param string|list<string> $audience         The identifiers of this resource server, one of which the "aud" of
+     *                                              the token must name. A resource server answering for several
+     *                                              identifiers, as one deployed behind more than one API base URL is,
+     *                                              declares them all.
+     * @param list<string>        $issuers          The allowed values of the "iss" claim; when empty, the issuers announced by the discovery documents are allowed
+     * @param bool|null           $enforceAtJwtType Whether the "typ" header of the token must be "at+jwt" or "application/at+jwt",
+     *                                              which RFC 9068 §4 requires from a JWT access token. This is what tells an access
+     *                                              token apart from the ID token the provider issues for the same audience, which
+     *                                              would otherwise pass every other check. Turn it off only for providers that do
+     *                                              not follow the profile and keep emitting a plain "JWT" type. Defaults to false
+     *                                              in 8.2 and to true as of 9.0.
+     */
     public function __construct(
         private AlgorithmManager $signatureAlgorithm,
         private ?JWKSet $signatureKeyset,
-        private string $audience,
+        string|array $audience,
         private array $issuers,
         private string $claim = 'sub',
         private ?LoggerInterface $logger = null,
         private ?ClockInterface $clock = null,
+        private int $allowedTimeDrift = 0,
+        ?bool $enforceAtJwtType = null,
     ) {
+        $audiences = \is_array($audience) ? array_values($audience) : [$audience];
+
+        if (!$audiences) {
+            throw new \InvalidArgumentException(\sprintf('The "$audience" argument of "%s()" cannot be an empty list: a resource server that answers for no identifier can accept no token.', __METHOD__));
+        }
+
+        foreach ($audiences as $value) {
+            if (!\is_string($value) || '' === $value) {
+                throw new \InvalidArgumentException(\sprintf('The "$audience" argument of "%s()" must be a non-empty string or a list of non-empty strings.', __METHOD__));
+            }
+        }
+
+        $this->audiences = $audiences;
+
+        if (null === $enforceAtJwtType) {
+            trigger_deprecation('symfony/security-http', '8.2', 'Not passing a value for the "$enforceAtJwtType" argument of "%s()" is deprecated, pass it explicitly; it will default to true in 9.0.', __METHOD__);
+        }
+
+        $this->enforceAtJwtType = $enforceAtJwtType ?? false;
     }
 
     public function enableJweSupport(JWKSet $decryptionKeyset, AlgorithmManager $decryptionAlgorithms, bool $enforceEncryption): void
@@ -73,8 +137,8 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
     }
 
     /**
-     * @param HttpClientInterface|HttpClientInterface[] $client
-     * @param string                                    $oidcConfigurationCacheKey   Base cache key; with several clients, issuer-indexed key sets are cached below its ".issuer_keysets" suffix
+     * @param HttpClientInterface|HttpClientInterface[] $client                      A client keyed by a string requires the discovery document it fetches to announce that issuer, a trailing slash aside
+     * @param string                                    $oidcConfigurationCacheKey   Base cache key; with several clients or a keyed one, issuer-indexed key sets are cached below its ".issuer_keysets" suffix
      * @param bool                                      $enforceKeyUsageVerification When true (default, strict), only JWKs whose `use` is "sig" or whose
      *                                                                               `key_ops` contains "sign"/"verify" are accepted for signature verification.
      *                                                                               When false (lax), JWKs missing both `use` and `key_ops` are also accepted;
@@ -84,10 +148,29 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
      */
     public function enableDiscovery(CacheInterface $cache, array|HttpClientInterface $client, string $oidcConfigurationCacheKey, bool $enforceKeyUsageVerification = true): void
     {
+        $clients = \is_array($client) ? $client : [$client];
         $this->discoveryCache = $cache;
-        $this->discoveryClients = \is_array($client) ? $client : [$client];
-        $this->oidcConfigurationCacheKey = 1 < \count($this->discoveryClients) ? $oidcConfigurationCacheKey.'.issuer_keysets' : $oidcConfigurationCacheKey;
+        $this->discoveryClients = array_values($clients);
+        $this->discoveryIssuers = array_map(static fn ($key) => \is_string($key) ? $key : null, array_keys($clients));
+        $pinned = array_filter($this->discoveryIssuers, \is_string(...));
+        // without allowed issuers, the keys of a discovery document only verify the tokens of the issuer that this document announces
+        $this->bindKeysToIssuers = 1 < \count($clients) || $pinned || !$this->issuers;
+        $this->oidcConfigurationCacheKey = $this->bindKeysToIssuers ? $oidcConfigurationCacheKey.'.issuer_keysets' : $oidcConfigurationCacheKey;
         $this->enforceKeyUsageVerification = $enforceKeyUsageVerification;
+
+        if ($pinned) {
+            // setting or changing an expected issuer must discard the key sets cached without checking it
+            $this->oidcConfigurationCacheKey .= '.'.substr(hash('xxh128', serialize($this->discoveryIssuers)), 0, 8);
+        }
+
+        // the discovery documents get their own cache entries: $oidcConfigurationCacheKey
+        // keeps holding the JWKS, whose lifetime is driven by the JWKS response headers
+        $discoveries = [];
+        foreach ($this->discoveryClients as $i => $discoveryClient) {
+            // the keys are kept aligned with $discoveryClients, which computeDiscoveryKeys() indexes back into
+            $discoveries[$i] = new OidcDiscovery($discoveryClient, $cache, cacheKey: $oidcConfigurationCacheKey.'.document.'.$i, checkedEndpoints: ['jwks_uri']);
+        }
+        $this->discoveries = $discoveries;
     }
 
     public function getUserBadgeFrom(string $accessToken): UserBadge
@@ -101,16 +184,18 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
         }
 
         $jwkset = $this->signatureKeyset;
+        $issuers = $this->issuers;
         if ($this->discoveryClients) {
             $keys = $this->discoveryCache->get($this->oidcConfigurationCacheKey, [$this, 'computeDiscoveryKeys']);
 
-            $jwkset = 1 < \count($this->discoveryClients) ? $keys : JWKSet::createFromKeyData(['keys' => $keys]);
+            $jwkset = $this->bindKeysToIssuers ? $keys : JWKSet::createFromKeyData(['keys' => $keys]);
+            $issuers = $issuers ?: array_keys($keys);
         }
 
         try {
             $accessToken = $this->decryptIfNeeded($accessToken);
             $claims = $this->loadAndVerifyJws($accessToken, $jwkset);
-            $this->verifyClaims($claims);
+            $this->verifyClaims($claims, $issuers);
 
             if (empty($claims[$this->claim])) {
                 throw new MissingClaimException(\sprintf('"%s" claim not found.', $this->claim));
@@ -123,7 +208,7 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
                 return $this->createUser($claims);
             }), $claims);
         } catch (\Exception $e) {
-            $this->logger?->error('An error occurred while decoding and validating the token.', [
+            $this->logger?->debug('An error occurred while decoding and validating the token.', [
                 'error' => $e->getMessage(),
                 'exception' => $e::class,
                 'trace' => $e->getTraceAsString(),
@@ -136,7 +221,7 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
     /**
      * Computes the JWKS and sets the cache item TTL from provider headers.
      *
-     * With several providers, keys are indexed by the issuer each provider announces, so that a token can only be verified with the keys of its own issuer.
+     * With several providers, or when one is expected to announce a given issuer, keys are indexed by the issuer each provider announces, so that a token can only be verified with the keys of its own issuer.
      *
      * The cache entry lifetime is automatically adjusted based on the lowest TTL
      * advertised by the providers (via "Cache-Control: max-age" or "Expires" headers).
@@ -147,51 +232,52 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
      */
     public function computeDiscoveryKeys(ItemInterface $item): array
     {
-        $clients = $this->discoveryClients;
-        if (!$clients) {
+        if (!$this->discoveries) {
             throw new \LogicException('No OIDC discovery client configured.');
         }
         $logger = $this->logger;
         try {
             $discoveredKeys = [];
             $minTtl = null;
-            $bindKeysToIssuers = 1 < \count($clients);
-            $configResponses = [];
             $jwkSetResponses = [];
 
-            foreach ($clients as $client) {
-                $configResponses[] = [$client, $client->request('GET', '.well-known/openid-configuration', ['max_redirects' => 0])];
+            // the ".well-known" requests are sent first, so that they travel concurrently:
+            // the responses are lazy, and only consumed by getConfiguration() below
+            foreach ($this->discoveries as $discovery) {
+                $discovery->prefetch();
             }
 
-            foreach ($configResponses as [$client, $response]) {
-                $config = $response->toArray();
+            foreach ($this->discoveries as $i => $discovery) {
+                $configuration = $discovery->getConfiguration();
                 $issuer = '';
 
-                if ($bindKeysToIssuers) {
-                    $issuer = $config['issuer'] ?? null;
+                if ($this->bindKeysToIssuers) {
+                    $issuer = $configuration['issuer'] ?? null;
+                    $expectedIssuer = $this->discoveryIssuers[$i];
 
-                    if (!\is_string($issuer) || !\in_array($issuer, $this->issuers, true)) {
+                    if (null !== $expectedIssuer && (!\is_string($issuer) || rtrim($issuer, '/') !== rtrim($expectedIssuer, '/'))) {
+                        throw new \RuntimeException(\sprintf('The OIDC provider announced the issuer "%s", which does not match the expected issuer "%s".', \is_string($issuer) ? $issuer : get_debug_type($issuer), $expectedIssuer));
+                    }
+
+                    if (!\is_string($issuer) || ($this->issuers ? !\in_array($issuer, $this->issuers, true) : '' === $issuer)) {
                         throw new \RuntimeException(\sprintf('The OIDC provider announced the issuer "%s", which is not allowed.', \is_string($issuer) ? $issuer : get_debug_type($issuer)));
                     }
 
                     // a provider claiming the issuer of another one would get its keys trusted for that issuer
-                    if (\in_array($issuer, array_column($jwkSetResponses, 0), true)) {
+                    if (isset($jwkSetResponses[$issuer])) {
                         throw new \RuntimeException(\sprintf('The OIDC issuer "%s" is announced by more than one discovery document.', $issuer));
                     }
                 }
 
-                $jwksUri = self::checkDiscoveredEndpoint($config['jwks_uri'] ?? null, 'jwks_uri', $response->getInfo('url'));
+                // the scheme was checked against the URL that served the document before
+                // the configuration was cached, so only the announcement is enforced here
+                $jwksUri = self::checkDiscoveredEndpoint($configuration['jwks_uri'] ?? null, 'jwks_uri', null);
 
-                $jwkSetResponses[] = [$issuer, $client->request('GET', $jwksUri, ['max_redirects' => 0])];
+                $jwkSetResponses[$issuer] = $this->discoveryClients[$i]->request('GET', $jwksUri, ['max_redirects' => 0]);
             }
 
-            foreach ($jwkSetResponses as [$issuer, $response]) {
-                $headers = $response->getHeaders();
-                if (preg_match('/max-age=(\d+)/', $headers['cache-control'][0] ?? '', $m)) {
-                    $currentTtl = (int) $m[1];
-                } elseif (0 >= $currentTtl = strtotime($headers['expires'][0] ?? '@0') - time()) {
-                    $currentTtl = null;
-                }
+            foreach ($jwkSetResponses as $issuer => $response) {
+                [$keys, $currentTtl] = OidcJwks::fromResponse($response, $this->enforceKeyUsageVerification, $this->getClock());
 
                 // Default to 1 hour when the provider advertises no TTL
                 $currentTtl = $currentTtl ?: 3600;
@@ -201,16 +287,12 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
                     $minTtl = $currentTtl;
                 }
 
-                $keys = $response->toArray()['keys'];
-                foreach ($this->filterSignatureKeys($keys) as $key) {
-                    $discoveredKeys[$issuer][] = $key;
-                }
+                $discoveredKeys[$issuer] = $keys;
             }
 
-            // Cap the TTL to 30 days to avoid keeping JWKS indefinitely
-            $item->expiresAfter(min($minTtl, 30 * 24 * 60 * 60));
+            $item->expiresAfter(min($minTtl, OidcJwks::MAX_TTL));
 
-            return $bindKeysToIssuers ? $discoveredKeys : $discoveredKeys[''] ?? [];
+            return $this->bindKeysToIssuers ? $discoveredKeys : $discoveredKeys[''] ?? [];
         } catch (\Exception $e) {
             $logger?->error('An error occurred while requesting OIDC certs.', [
                 'error' => $e->getMessage(),
@@ -219,37 +301,6 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
 
             throw new BadCredentialsException('Invalid credentials.', $e->getCode(), $e);
         }
-    }
-
-    private function filterSignatureKeys(array $keys): array
-    {
-        return array_values(array_filter($keys, function (array $jwk): bool {
-            if ($this->enforceKeyUsageVerification) {
-                if (isset($jwk['use']) && 'sig' === $jwk['use']) {
-                    return true;
-                }
-                if (isset($jwk['key_ops']) && \is_array($jwk['key_ops'])) {
-                    return !empty(array_intersect($jwk['key_ops'], ['sign', 'verify']));
-                }
-
-                return false;
-            }
-
-            if (isset($jwk['use']) && 'enc' === $jwk['use']) {
-                return false;
-            }
-            if (isset($jwk['key_ops']) && \is_array($jwk['key_ops'])) {
-                $encOps = ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey', 'deriveKey', 'deriveBits'];
-                $sigOps = ['sign', 'verify'];
-                $hasEnc = !empty(array_intersect($jwk['key_ops'], $encOps));
-                $hasSig = !empty(array_intersect($jwk['key_ops'], $sigOps));
-                if ($hasEnc && !$hasSig) {
-                    return false;
-                }
-            }
-
-            return true;
-        }));
     }
 
     private function loadAndVerifyJws(string $accessToken, array|JWKSet $jwkset): array
@@ -279,32 +330,51 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
             throw new InvalidSignatureException();
         }
 
-        $headerCheckerManager = new Checker\HeaderCheckerManager([
-            new Checker\AlgorithmChecker($this->signatureAlgorithm->list()),
-        ], [
+        $headerCheckers = [new Checker\AlgorithmChecker($this->signatureAlgorithm->list())];
+        $mandatoryHeaders = [];
+        if ($this->enforceAtJwtType) {
+            $headerCheckers[] = new Checker\CallableChecker('typ', static fn ($value) => \is_string($value) && \in_array(strtolower($value), self::AT_JWT_TYPES, true));
+            $mandatoryHeaders[] = 'typ';
+        }
+
+        $headerCheckerManager = new Checker\HeaderCheckerManager($headerCheckers, [
             new JWSTokenSupport(),
         ]);
         // if this check fails, an InvalidHeaderException is thrown
-        $headerCheckerManager->check($jws, 0);
+        $headerCheckerManager->check($jws, 0, $mandatoryHeaders);
 
         return $claims;
     }
 
-    private function verifyClaims(array $claims): array
+    private function verifyClaims(array $claims, array $issuers): array
     {
         // Verify the claims
         $clock = $this->getClock();
         $checkers = [
-            new Checker\IssuedAtChecker(clock: $clock, allowedTimeDrift: 0),
-            new Checker\NotBeforeChecker(clock: $clock, allowedTimeDrift: 0),
-            new Checker\ExpirationTimeChecker(clock: $clock, allowedTimeDrift: 0),
-            new Checker\AudienceChecker($this->audience),
-            new Checker\IssuerChecker($this->issuers),
+            new Checker\IssuedAtChecker(clock: $clock, allowedTimeDrift: $this->allowedTimeDrift),
+            new Checker\NotBeforeChecker(clock: $clock, allowedTimeDrift: $this->allowedTimeDrift),
+            new Checker\ExpirationTimeChecker(clock: $clock, allowedTimeDrift: $this->allowedTimeDrift),
+            new Checker\CallableChecker('aud', fn ($value) => $this->matchesAudience($value)),
+            new Checker\IssuerChecker($issuers),
         ];
         $claimCheckerManager = new ClaimCheckerManager($checkers);
 
         // if this check fails, an InvalidClaimException is thrown
         return $claimCheckerManager->check($claims, ['iat', 'exp', 'aud', 'iss']);
+    }
+
+    /**
+     * Tells whether an "aud" claim names one of the audiences this resource server answers for.
+     *
+     * RFC 9068 §2.2 leaves "aud" to RFC 7519, where it is a string or a list of strings, so both
+     * shapes are read, and a single match is enough: an access token minted for several resource
+     * servers is meant for each of them.
+     */
+    private function matchesAudience(mixed $audience): bool
+    {
+        $audiences = array_filter(\is_array($audience) ? $audience : [$audience], \is_string(...));
+
+        return (bool) array_intersect($this->audiences, $audiences);
     }
 
     private function decryptIfNeeded(string $accessToken): string
@@ -321,9 +391,9 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
                 new Checker\AlgorithmChecker($this->decryptionAlgorithms->list()),
                 new Checker\CallableChecker('enc', fn ($value) => \in_array($value, $this->decryptionAlgorithms->list())),
                 new Checker\CallableChecker('cty', static fn ($value) => 'JWT' === $value),
-                new Checker\IssuedAtChecker(clock: $clock, allowedTimeDrift: 0, protectedHeaderOnly: true),
-                new Checker\NotBeforeChecker(clock: $clock, allowedTimeDrift: 0, protectedHeaderOnly: true),
-                new Checker\ExpirationTimeChecker(clock: $clock, allowedTimeDrift: 0, protectedHeaderOnly: true),
+                new Checker\IssuedAtChecker(clock: $clock, allowedTimeDrift: $this->allowedTimeDrift, protectedHeaderOnly: true),
+                new Checker\NotBeforeChecker(clock: $clock, allowedTimeDrift: $this->allowedTimeDrift, protectedHeaderOnly: true),
+                new Checker\ExpirationTimeChecker(clock: $clock, allowedTimeDrift: $this->allowedTimeDrift, protectedHeaderOnly: true),
             ],
             [new JWETokenSupport()]
         );
@@ -351,7 +421,7 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
             return $payload;
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             if ($this->enforceEncryption) {
-                $this->logger?->error('An error occurred while decrypting the token.', [
+                $this->logger?->debug('An error occurred while decrypting the token.', [
                     'error' => $e->getMessage(),
                     'trace' => $e->getTraceAsString(),
                 ]);
@@ -363,12 +433,19 @@ final class OidcTokenHandler implements AccessTokenHandlerInterface
         }
     }
 
+    public function reset(): void
+    {
+        foreach ($this->discoveries as $discovery) {
+            $discovery->reset();
+        }
+    }
+
     private function getClock(): ClockInterface
     {
         return $this->clock ?? new class implements ClockInterface {
             public function now(): \DateTimeImmutable
             {
-                return new \DateTimeImmutable('@'.time());
+                return \DateTimeImmutable::createFromTimestamp(time());
             }
         };
     }

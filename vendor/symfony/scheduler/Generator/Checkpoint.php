@@ -12,10 +12,10 @@
 namespace Symfony\Component\Scheduler\Generator;
 
 use Psr\Cache\CacheItemInterface;
-use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Scheduler\Exception\RuntimeException;
 use Symfony\Contracts\Cache\CacheInterface;
+use Symfony\Contracts\Cache\ItemInterface;
 
 final class Checkpoint implements CheckpointInterface
 {
@@ -33,6 +33,9 @@ final class Checkpoint implements CheckpointInterface
     ) {
     }
 
+    /**
+     * @phpstan-impure
+     */
     public function acquire(\DateTimeImmutable $now): bool
     {
         if ($this->lock && !$this->lock->acquire()) {
@@ -47,11 +50,17 @@ final class Checkpoint implements CheckpointInterface
             $state = !$this->reset && isset($this->time) ? [$this->time, $this->index, $this->from] : [$now, -1, $now];
             $this->reset = false;
 
-            [$this->time, $this->index, $this->from] = $this->cache->get($this->name, static function (CacheItemInterface $item) use ($state) {
+            [$this->time, $this->index, $this->from, $time, $from] = $this->cache->get($this->name, static function (CacheItemInterface $item) use ($state) {
                 $item->expiresAfter(self::CACHE_EXPIRY);
 
                 return $state;
-            }) + [2 => $now];
+            }) + [2 => $now, 3 => null, 4 => null];
+
+            if ($time && $from) {
+                $this->time = $time->setTimezone($this->time->getTimezone());
+                $this->from = $from->setTimezone($this->from->getTimezone());
+            }
+
             $this->save($this->time, $this->index);
         } elseif ($this->reset) {
             $this->reset = false;
@@ -86,23 +95,24 @@ final class Checkpoint implements CheckpointInterface
         $this->from ??= $time;
         $from = $this->from;
 
-        if (!$this->cache instanceof CacheItemPoolInterface) {
-            $this->cache?->get($this->name, static function (CacheItemInterface $item) use ($time, $index, $from) {
-                $item->expiresAfter(self::CACHE_EXPIRY);
-
-                return [$time, $index, $from];
-            }, \INF);
-
+        if (!$this->cache) {
             return;
         }
 
-        $item = $this->cache->getItem($this->name);
-        $item->set([$time, $index, $from]);
-        $item->expiresAfter(self::CACHE_EXPIRY);
+        // A serialized date can come back one hour off when clocks go back, so the UTC copies keep the exact times.
+        // Older versions read only the first three elements.
+        $utc = new \DateTimeZone('UTC');
+        $state = [$time, $index, $from, $time->setTimezone($utc), $from->setTimezone($utc)];
 
-        // Cache pools report backend failures only through the return value of save(). Going on would
-        // load the default state on every tick and skip all runs, or dispatch runs again after a restart.
-        if (!$this->cache->save($item)) {
+        $this->cache->get($this->name, static function (CacheItemInterface $item) use ($state) {
+            $item->expiresAfter(self::CACHE_EXPIRY);
+
+            return $state;
+        }, \INF, $metadata);
+
+        // Cache pools report backend failures only through the metadata of get().
+        // Going on would load the default state on every tick and skip all runs, or dispatch runs again after a restart.
+        if (isset($metadata[ItemInterface::METADATA_SAVE_FAILED])) {
             throw new RuntimeException(\sprintf('Failed to save the "%s" scheduler checkpoint, the cache backend may be unavailable.', $this->name));
         }
     }
@@ -120,11 +130,16 @@ final class Checkpoint implements CheckpointInterface
 
         if (!$nextTime) {
             $this->lock->release();
-        } elseif ($remaining = $this->lock->getRemainingLifetime()) {
-            // the lock might have expired during a long run; stores reject negative TTLs and some reject TTLs below one second
-            if (1 <= $ttl = (float) $nextTime->format('U.u') - (float) $now->format('U.u') + $remaining) {
+        } elseif (0 < $remaining = $this->lock->getRemainingLifetime()) {
+            // an expired lock might be held by another worker now; some stores reject TTLs below one second
+            if (1 <= $ttl = self::toTimestamp($nextTime) - self::toTimestamp($now) + $remaining) {
                 $this->lock->refresh($ttl);
             }
         }
+    }
+
+    private static function toTimestamp(\DateTimeInterface $date): float
+    {
+        return \PHP_INT_SIZE >= 8 ? $date->getTimestamp() + $date->getMicrosecond() / 1e6 : (float) $date->format('U.u');
     }
 }

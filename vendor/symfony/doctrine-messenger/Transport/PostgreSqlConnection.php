@@ -52,8 +52,8 @@ final class PostgreSqlConnection extends Connection
     {
         try {
             $this->unlisten();
-        } catch (DBALException) {
-            // a broken connection does not keep its LISTEN
+        } catch (DBALException|\Error) {
+            // a broken or closed connection does not keep its LISTEN
         }
     }
 
@@ -66,6 +66,18 @@ final class PostgreSqlConnection extends Connection
     {
         parent::reset();
         $this->unlisten();
+    }
+
+    public function closeIfDisconnected(): bool
+    {
+        if (!parent::closeIfDisconnected()) {
+            return false;
+        }
+
+        // The LISTEN died with the connection: it is registered again by the next get() or waitForNotify(), and unlisten() must not try to reach a server that may still be down
+        $this->listening = false;
+
+        return true;
     }
 
     public function get(int $fetchSize = 1): ?array
@@ -85,10 +97,12 @@ final class PostgreSqlConnection extends Connection
 
         $this->listening = true;
 
-        /** @var \PDO $nativeConnection */
+        /** @var \PDO|\PgSql\Connection $nativeConnection */
         $nativeConnection = $this->driverConnection->getNativeConnection();
 
-        $notification = $nativeConnection->getNotify(\PDO::FETCH_ASSOC, 0);
+        $notification = $nativeConnection instanceof \PgSql\Connection
+            ? $this->getPgSqlNotification($nativeConnection, 0)
+            : $nativeConnection->getNotify(\PDO::FETCH_ASSOC, 0);
         if (
             // no notifications, or for another table or queue
             (false === $notification || $notification['message'] !== $this->configuration['table_name'] || $notification['payload'] !== $this->configuration['queue_name'])
@@ -138,18 +152,27 @@ final class PostgreSqlConnection extends Connection
      *
      * Automatically registers a LISTEN before waiting to handle reconnections.
      *
-     * @param int $timeoutMs The maximum time to wait in milliseconds
+     * @param int               $timeoutMs  The maximum time to wait in milliseconds
+     * @param list<string>|null $queueNames The queues to wake up for, the queue of this connection by default
      *
-     * @return bool True if a notification was received, false on timeout
+     * @return bool True if a notification was received for one of the queues, false otherwise
      */
-    public function waitForNotify(int $timeoutMs): bool
+    public function waitForNotify(int $timeoutMs, ?array $queueNames = null): bool
     {
         $this->listen();
 
-        /** @var \PDO $nativeConnection */
+        /** @var \PDO|\PgSql\Connection $nativeConnection */
         $nativeConnection = $this->driverConnection->getNativeConnection();
+        $queueNames ??= [$this->configuration['queue_name']];
+        $notified = false;
 
-        return false !== $nativeConnection->getNotify(\PDO::FETCH_ASSOC, $timeoutMs);
+        // one NOTIFY is sent per inserted message: after the first one, drain the ones that queued up while the worker was busy, so that they don't end the next waits at once
+        while (false !== $notification = $nativeConnection instanceof \PgSql\Connection ? $this->getPgSqlNotification($nativeConnection, $timeoutMs) : $nativeConnection->getNotify(\PDO::FETCH_ASSOC, $timeoutMs)) {
+            $timeoutMs = 0;
+            $notified = $notified || ($notification['message'] === $this->configuration['table_name'] && \in_array($notification['payload'], $queueNames, true));
+        }
+
+        return $notified;
     }
 
     private function unlisten(): void
@@ -164,5 +187,27 @@ final class PostgreSqlConnection extends Connection
         if ($this->driverConnection->isConnected()) {
             $this->executeStatement(\sprintf('UNLISTEN "%s"', $this->configuration['table_name']));
         }
+    }
+
+    /**
+     * @return array{message: string, pid: int, payload: string}|false
+     */
+    private function getPgSqlNotification(\PgSql\Connection $connection, int $timeoutMs): array|false
+    {
+        if (false !== $notification = pg_get_notify($connection, \PGSQL_ASSOC)) {
+            return $notification;
+        }
+
+        // stream_select() throws a ValueError on the socket of a connection that libpq already dropped
+        if (\PGSQL_CONNECTION_OK !== pg_connection_status($connection) || false === $socket = pg_socket($connection)) {
+            return false;
+        }
+
+        $read = [$socket];
+        $write = $except = null;
+        // A signal interrupts the wait with a warning: the worker handles the signal right after
+        @stream_select($read, $write, $except, intdiv($timeoutMs, 1000), $timeoutMs % 1000 * 1000);
+
+        return pg_get_notify($connection, \PGSQL_ASSOC);
     }
 }

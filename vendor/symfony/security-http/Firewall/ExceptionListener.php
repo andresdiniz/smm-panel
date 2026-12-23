@@ -13,6 +13,7 @@ namespace Symfony\Component\Security\Http\Firewall;
 
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -22,6 +23,7 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Core\Authentication\AuthenticationTrustResolverInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Security\Core\Exception\AccountStatusException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
@@ -31,6 +33,8 @@ use Symfony\Component\Security\Core\Exception\LogoutException;
 use Symfony\Component\Security\Http\Authorization\AccessDeniedHandlerInterface;
 use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\EntryPoint\Exception\NotAnEntryPointException;
+use Symfony\Component\Security\Http\EntryPoint\FallbackAuthenticationEntryPointInterface;
+use Symfony\Component\Security\Http\EntryPoint\ReAuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\HttpUtils;
 use Symfony\Component\Security\Http\SecurityRequestAttributes;
 use Symfony\Component\Security\Http\Util\TargetPathTrait;
@@ -57,22 +61,31 @@ class ExceptionListener
         private ?AccessDeniedHandlerInterface $accessDeniedHandler = null,
         private ?LoggerInterface $logger = null,
         private bool $stateless = false,
+        private ?ReAuthenticationEntryPointInterface $reAuthenticationEntryPoint = null,
     ) {
     }
 
     /**
      * Registers a onKernelException listener to take care of security exceptions.
+     *
+     * @deprecated since Symfony 8.2, register "onKernelException()" on the "kernel.exception" event instead
      */
     public function register(EventDispatcherInterface $dispatcher): void
     {
+        trigger_deprecation('symfony/security-http', '8.2', 'The "%s()" method is deprecated and will be removed in 9.0, register "onKernelException()" on the "kernel.exception" event instead.', __METHOD__);
+
         $dispatcher->addListener(KernelEvents::EXCEPTION, $this->onKernelException(...), 1);
     }
 
     /**
      * Unregisters the dispatcher.
+     *
+     * @deprecated since Symfony 8.2, register "onKernelException()" on the "kernel.exception" event instead
      */
     public function unregister(EventDispatcherInterface $dispatcher): void
     {
+        trigger_deprecation('symfony/security-http', '8.2', 'The "%s()" method is deprecated and will be removed in 9.0, register "onKernelException()" on the "kernel.exception" event instead.', __METHOD__);
+
         $dispatcher->removeListener(KernelEvents::EXCEPTION, $this->onKernelException(...));
     }
 
@@ -126,7 +139,30 @@ class ExceptionListener
         $event->setThrowable(new AccessDeniedHttpException($exception->getMessage(), $exception));
 
         $token = $this->tokenStorage->getToken();
-        if (!$this->authenticationTrustResolver->isFullFledged($token)) {
+        $isFullFledged = $this->authenticationTrustResolver->isFullFledged($token);
+
+        // a firewall entry point that already knows how to force a fresh proof is used
+        // without any configuration; one that only starts an ordinary login cannot be,
+        // which is exactly what implementing the interface asserts
+        $reAuthenticationEntryPoint = $this->reAuthenticationEntryPoint
+            ?? ($this->authenticationEntryPoint instanceof ReAuthenticationEntryPointInterface ? $this->authenticationEntryPoint : null);
+
+        // a remembered user is known too, so a re-authentication is enough when a vote asks for one
+        if (null !== $token && ($isFullFledged || $this->authenticationTrustResolver->isRememberMe($token)) && null !== $reAuthenticationEntryPoint && null !== $attribute = self::getReAuthenticationAttribute($exception)) {
+            $this->logger?->debug('Starting a re-authentication for "{attribute}".', ['attribute' => $attribute, 'entry_point' => $reAuthenticationEntryPoint]);
+
+            if (!$this->stateless) {
+                $this->setTargetPath($event->getRequest());
+            }
+
+            $event->getRequest()->attributes->set(SecurityRequestAttributes::RE_AUTHENTICATION_ATTRIBUTE, $attribute);
+
+            $event->setResponse($reAuthenticationEntryPoint->startReAuthentication($event->getRequest(), $token));
+
+            return;
+        }
+
+        if (!$isFullFledged) {
             $this->logger?->debug('Access denied, the user is not fully authenticated; redirecting to authentication entry point.', ['exception' => $exception]);
 
             try {
@@ -143,7 +179,7 @@ class ExceptionListener
             return;
         }
 
-        $this->logger?->debug('Access denied, the user is neither anonymous, nor remember-me.', ['exception' => $exception]);
+        $this->logger?->debug('Access denied, the user is neither anonymous, nor remember-me, nor asked to re-authenticate.', ['exception' => $exception]);
 
         try {
             if (null !== $this->accessDeniedHandler) {
@@ -181,7 +217,9 @@ class ExceptionListener
 
         $this->logger?->debug('Calling Authentication entry point.', ['entry_point' => $this->authenticationEntryPoint]);
 
-        if (!$this->stateless) {
+        // an entry point that only stands in has no authentication to start, so there is
+        // nothing for the user to come back to and no reason to start a session for it
+        if (!$this->stateless && !$this->authenticationEntryPoint instanceof FallbackAuthenticationEntryPointInterface) {
             $this->setTargetPath($request);
         }
 
@@ -204,9 +242,35 @@ class ExceptionListener
     protected function setTargetPath(Request $request): void
     {
         // session isn't required when using HTTP basic authentication mechanism for example
-        if ($request->hasSession() && $request->isMethodSafe() && !$request->isXmlHttpRequest()) {
+        if ($request->hasSession() && $request->isMethodSafe() && !$request->isXmlHttpRequest() && 'no-cors' !== $request->headers->get('Sec-Fetch-Mode')) {
             $this->saveTargetPath($request->getSession(), $this->firewallName, $request->getUri());
         }
+    }
+
+    /**
+     * Returns the attribute a voter that denied the single denied attribute requested a re-authentication for.
+     *
+     * Several attributes are left alone, as deciding them at once is deprecated since Symfony 8.2.
+     * The votes of the checks a voter makes on other attributes land in the same decision, so the request has to name the denied attribute for the denial to be told apart from them.
+     * An expression or a closure decides its checks apart, so the request of its voter names the check a re-authentication could grant.
+     */
+    private static function getReAuthenticationAttribute(AccessDeniedException $exception): ?string
+    {
+        $attributes = $exception->getAttributes();
+
+        if (1 !== \count($attributes)) {
+            return null;
+        }
+
+        $checksApart = $attributes[0] instanceof Expression || $attributes[0] instanceof \Closure;
+
+        foreach ($exception->getAccessDecision()?->votes ?? [] as $vote) {
+            if (VoterInterface::ACCESS_DENIED === $vote->result && null !== $vote->reAuthenticationAttribute && ($checksApart || $attributes[0] === $vote->reAuthenticationAttribute)) {
+                return $vote->reAuthenticationAttribute;
+            }
+        }
+
+        return null;
     }
 
     private function throwUnauthorizedException(AuthenticationException $authException): never

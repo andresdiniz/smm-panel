@@ -23,6 +23,7 @@ use Symfony\Component\Messenger\Stamp\SerializerStamp;
 use Symfony\Component\Messenger\Stamp\StampInterface;
 use Symfony\Component\Messenger\Stamp\ValidationStamp;
 use Symfony\Component\Messenger\Transport\Serialization\Normalizer\FlattenExceptionNormalizer;
+use Symfony\Component\Messenger\Transport\Serialization\Normalizer\MessageStampNormalizer;
 use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
 use Symfony\Component\Serializer\Encoder\DecoderInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
@@ -64,7 +65,10 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
     private array $classToTypeMap = [];
 
     /**
-     * @param array<string, class-string> $typeToClassMap
+     * @param array<string, class-string> $typeToClassMap Several type names may point to the same class, so that
+     *                                                    messages already sent under an old name keep decoding. The
+     *                                                    map is flipped to pick the type name to encode with, so the
+     *                                                    last name listed for a class is the one that gets sent
      */
     public function __construct(
         ?SymfonySerializerInterface $serializer = null,
@@ -88,6 +92,7 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
         $encoders = [new XmlEncoder(), new JsonEncoder()];
         $normalizers = [
             new FlattenExceptionNormalizer(),
+            new MessageStampNormalizer(),
             new DateTimeNormalizer(),
             new ArrayDenormalizer(),
             new ObjectNormalizer(propertyTypeExtractor: new ReflectionExtractor()),
@@ -111,11 +116,11 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
             unset($encodedEnvelope['headers']['type']);
         }
 
-        if (empty($encodedEnvelope['body']) || empty($encodedEnvelope['headers'])) {
+        if (!\is_string($encodedEnvelope['body'] ?? null) || '' === $encodedEnvelope['body'] || !($encodedEnvelope['headers'] ?? null)) {
             return MessageDecodingFailedException::wrap($encodedEnvelope, 'Encoded envelope should have at least a "body" and some "headers", or maybe you should implement your own serializer.')->with(...$stamps);
         }
 
-        if (empty($encodedEnvelope['headers']['type'])) {
+        if (!\is_string($encodedEnvelope['headers']['type'] ?? null) || '' === $encodedEnvelope['headers']['type']) {
             return MessageDecodingFailedException::wrap($encodedEnvelope, 'Encoded envelope does not have a "type" header.')->with(...$stamps);
         }
 
@@ -123,11 +128,7 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
             return MessageDecodingFailedException::wrap($encodedEnvelope, $stampFailure->getMessage(), (int) $stampFailure->getCode(), $stampFailure)->with(...$stamps);
         }
 
-        $stamps[] = $serializedMessageStamp = new SerializedMessageStamp($encodedEnvelope['body']);
-        self::$decoders ??= new \WeakMap();
-        self::$decoders[$serializedMessageStamp] = $this;
-
-        $serializerStamp = $this->findFirstSerializerStamp($stamps);
+        $serializerStamp = $this->findLastSerializerStamp($stamps);
 
         $context = $this->context;
         if (null !== $serializerStamp) {
@@ -143,14 +144,25 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
             return MessageDecodingFailedException::wrap($encodedEnvelope, 'Could not decode message: '.$e->getMessage(), (int) $e->getCode(), $e)->with(...$stamps);
         }
 
+        $stamps[] = $serializedMessageStamp = new SerializedMessageStamp($encodedEnvelope['body']);
+        self::$decoders ??= new \WeakMap();
+        self::$decoders[$serializedMessageStamp] = [$this, \WeakReference::create($message)];
+
         return new Envelope($message, $stamps);
     }
 
-    public function getMessageType(array $encodedEnvelope): ?string
+    /**
+     * @deprecated since Symfony 8.2, as SigningSerializer reads no message type when it signs every message
+     */
+    public function getMessageType(array $encodedEnvelope /* , bool $triggerDeprecation = true */): ?string
     {
+        if (\func_num_args() < 2 || func_get_arg(1)) {
+            trigger_deprecation('symfony/messenger', '8.2', 'The "%s()" method is deprecated, "%s" does not need it when it signs every message.', __METHOD__, SigningSerializer::class);
+        }
+
         $type = $encodedEnvelope['headers']['type'] ?? null;
 
-        return null === $type ? null : ($this->typeToClassMap[$type] ?? $type);
+        return \is_string($type) ? ($this->typeToClassMap[$type] ?? $type) : null;
     }
 
     public function encode(Envelope $envelope): array
@@ -162,9 +174,13 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
 
         $serializedMessageStamp = $envelope->last(SerializedMessageStamp::class);
 
-        // the body can be reused only when it is what this serializer would produce
-        if ($serializedMessageStamp && ($decoder = self::$decoders[$serializedMessageStamp] ?? null) && [$decoder->serializer, $decoder->format, $decoder->context] !== [$this->serializer, $this->format, $this->context]) {
-            $serializedMessageStamp = null;
+        // the body can be reused only when it is what this serializer would produce for the decoded message
+        if ($serializedMessageStamp && ($decoded = self::$decoders[$serializedMessageStamp] ?? null)) {
+            [$decoder, $decodedMessage] = $decoded;
+
+            if ($decodedMessage->get() !== $envelope->getMessage() || [$decoder->serializer, $decoder->format, $decoder->context] !== [$this->serializer, $this->format, $this->context]) {
+                $serializedMessageStamp = null;
+            }
         }
 
         // A decode failure keeps the original encoded envelope: re-emit its body as-is
@@ -202,16 +218,20 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
         ];
     }
 
-    private function decodeStamps(array $encodedEnvelope, ?\Throwable &$failure = null): array
+    /**
+     * Decodes the stamps of an envelope read from a transport, from their encoded values keyed by stamp class.
+     *
+     * @param array<string, mixed>                      $values
+     * @param \Closure(string, mixed): StampInterface[] $decode Decodes the list of stamps of a class
+     *
+     * @return StampInterface[]
+     *
+     * @internal
+     */
+    public static function decodeStampValues(array $values, \Closure $decode, ?\Throwable &$failure = null): array
     {
         $stamps = [];
-        foreach (\is_array($encodedEnvelope['headers'] ?? null) ? $encodedEnvelope['headers'] : [] as $name => $value) {
-            if (!str_starts_with($name, self::STAMP_HEADER_PREFIX)) {
-                continue;
-            }
-
-            $class = substr($name, \strlen(self::STAMP_HEADER_PREFIX));
-
+        foreach ($values as $class => $value) {
             try {
                 if (!is_subclass_of($class, StampInterface::class)) {
                     $failure ??= new MessageDecodingFailedException(\sprintf('Could not decode stamp: "%s" is not a "%s".', $class, StampInterface::class));
@@ -223,11 +243,7 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
                     continue;
                 }
 
-                if (ValidationStamp::class === $class && XmlEncoder::FORMAT === $this->format && $this->serializer instanceof DecoderInterface && $this->serializer instanceof DenormalizerInterface) {
-                    $stamps[] = $this->decodeXmlValidationStamps($value);
-                } else {
-                    $stamps[] = $this->serializer->deserialize($value, $class.'[]', $this->format, $this->stampContext);
-                }
+                $stamps[] = $decode($class, $value);
             } catch (ExceptionInterface $e) {
                 $failure ??= new MessageDecodingFailedException('Could not decode stamp: '.$e->getMessage(), $e->getCode(), $e);
             } catch (\Throwable $e) {
@@ -243,7 +259,7 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
                 $stamps[$i] = new SerializerStamp(array_diff_key($stamp->getContext(), self::CODE_AFFECTING_CONTEXT_OPTIONS));
             } elseif ($stamp instanceof ValidationStamp && \is_array($groups = $stamp->getGroups()) && isset($groups['groups']) && class_exists(GroupSequence::class)) {
                 // without type information, a GroupSequence decodes as an array
-                $stamps[$i] = new ValidationStamp(new GroupSequence((array) $groups['groups']));
+                $stamps[$i] = new ValidationStamp(new GroupSequence((array) $groups['groups'], (bool) ($groups['cascadeCurrentGroup'] ?? false)));
             }
         }
 
@@ -254,17 +270,37 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
      * The XML encoder decodes a list of one group as the group itself, and an empty list as an empty string.
      *
      * @return ValidationStamp[]
+     *
+     * @internal
      */
-    private function decodeXmlValidationStamps(string $value): array
+    public static function denormalizeXmlValidationStamps(array $data, DenormalizerInterface $denormalizer, array $context): array
     {
         $stamps = [];
-        foreach ((array) $this->serializer->decode($value, $this->format, $this->stampContext) as $data) {
-            $stamps[] = \is_string($groups = $data['groups'] ?? null)
+        foreach ($data as $stampData) {
+            $stamps[] = \is_string($groups = $stampData['groups'] ?? null)
                 ? new ValidationStamp('' === $groups ? [] : [$groups])
-                : $this->serializer->denormalize($data, ValidationStamp::class, $this->format, $this->stampContext);
+                : $denormalizer->denormalize($stampData, ValidationStamp::class, XmlEncoder::FORMAT, $context);
         }
 
         return $stamps;
+    }
+
+    private function decodeStamps(array $encodedEnvelope, ?\Throwable &$failure = null): array
+    {
+        $values = [];
+        foreach (\is_array($encodedEnvelope['headers'] ?? null) ? $encodedEnvelope['headers'] : [] as $name => $value) {
+            if (str_starts_with($name, self::STAMP_HEADER_PREFIX)) {
+                $values[substr($name, \strlen(self::STAMP_HEADER_PREFIX))] = $value;
+            }
+        }
+
+        return self::decodeStampValues($values, function (string $class, mixed $value): array {
+            if (ValidationStamp::class === $class && XmlEncoder::FORMAT === $this->format && $this->serializer instanceof DecoderInterface && $this->serializer instanceof DenormalizerInterface) {
+                return self::denormalizeXmlValidationStamps((array) $this->serializer->decode($value, $this->format, $this->stampContext), $this->serializer, $this->stampContext);
+            }
+
+            return $this->serializer->deserialize($value, $class.'[]', $this->format, $this->stampContext);
+        }, $failure);
     }
 
     private function encodeStamps(Envelope $envelope): array
@@ -284,9 +320,9 @@ class Serializer implements SerializerInterface, MessageTypeAwareSerializerInter
     /**
      * @param StampInterface[] $stamps
      */
-    private function findFirstSerializerStamp(array $stamps): ?SerializerStamp
+    private function findLastSerializerStamp(array $stamps): ?SerializerStamp
     {
-        foreach ($stamps as $stamp) {
+        foreach (array_reverse($stamps) as $stamp) {
             if ($stamp instanceof SerializerStamp) {
                 return $stamp;
             }

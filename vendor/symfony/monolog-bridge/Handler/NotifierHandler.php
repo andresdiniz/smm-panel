@@ -13,8 +13,8 @@ namespace Symfony\Bridge\Monolog\Handler;
 
 use Monolog\Handler\AbstractHandler;
 use Monolog\Level;
-use Monolog\Logger;
 use Monolog\LogRecord;
+use Symfony\Component\Notifier\AdminRecipientsProviderInterface;
 use Symfony\Component\Notifier\Notification\Notification;
 use Symfony\Component\Notifier\NotifierInterface;
 
@@ -30,7 +30,7 @@ final class NotifierHandler extends AbstractHandler
         string|int|Level $level = Level::Error,
         bool $bubble = true,
     ) {
-        parent::__construct(Logger::toMonologLevel($level)->isLowerThan(Level::Error) ? Level::Error : $level, $bubble);
+        parent::__construct($level, $bubble);
     }
 
     public function handle(LogRecord $record): bool
@@ -62,9 +62,22 @@ final class NotifierHandler extends AbstractHandler
 
         $notification->importanceFromLogLevelName($record->level->getName());
 
-        $recipients = method_exists($this->notifier, 'getAdminRecipients') ? $this->notifier->getAdminRecipients() : [];
+        $this->notifier->send($notification, ...$this->getAdminRecipients());
+    }
 
-        $this->notifier->send($notification, ...$recipients);
+    private function getAdminRecipients(): array
+    {
+        if ($this->notifier instanceof AdminRecipientsProviderInterface) {
+            return $this->notifier->getAdminRecipients();
+        }
+
+        if (!method_exists($this->notifier, 'getAdminRecipients')) {
+            return [];
+        }
+
+        trigger_deprecation('symfony/notifier', '8.2', 'Declaring "getAdminRecipients()" on "%s" without implementing "%s" is deprecated.', get_debug_type($this->notifier), AdminRecipientsProviderInterface::class);
+
+        return $this->notifier->getAdminRecipients();
     }
 
     private function getHighestRecord(array $records): array|LogRecord

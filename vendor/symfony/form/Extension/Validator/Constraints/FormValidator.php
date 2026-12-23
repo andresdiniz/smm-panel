@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Form\Extension\Validator\Constraints;
 
+use Symfony\Component\Form\Extension\Core\DataMapper\MissingConstructorArgumentsException;
 use Symfony\Component\Form\Flow\FormFlowInterface;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Validator\Constraint;
@@ -19,6 +20,7 @@ use Symfony\Component\Validator\Constraints\GroupSequence;
 use Symfony\Component\Validator\Constraints\Valid;
 use Symfony\Component\Validator\ConstraintValidator;
 use Symfony\Component\Validator\Exception\UnexpectedTypeException;
+use Symfony\Component\Validator\Validator\ContextualValidatorInterface;
 
 /**
  * @author Bernhard Schussek <bschussek@gmail.com>
@@ -26,7 +28,7 @@ use Symfony\Component\Validator\Exception\UnexpectedTypeException;
 class FormValidator extends ConstraintValidator
 {
     /**
-     * @var \SplObjectStorage<FormInterface, array<int, string|string[]|GroupSequence>>
+     * @var \SplObjectStorage<FormInterface, array<int, string|string[]|GroupSequence>|false>
      */
     private \SplObjectStorage $resolvedGroups;
 
@@ -52,7 +54,10 @@ class FormValidator extends ConstraintValidator
             // Validate the form data only if transformation succeeded
             $groups = $this->getValidationGroups($form);
 
-            if (!$groups) {
+            // A "validation_groups" callable returning false only skips the constraints:
+            // unlike the false option value, transformation failures of the children and
+            // extra fields are still reported
+            if (!$groups && false !== $groups) {
                 return;
             }
 
@@ -65,7 +70,7 @@ class FormValidator extends ConstraintValidator
 
             // Validate the data against the constraints defined in the form
             /** @var Constraint[] $constraints */
-            $constraints = $config->getOption('constraints', []);
+            $constraints = false === $groups ? [] : $config->getOption('constraints', []);
 
             $hasChildren = $form->count() > 0;
 
@@ -153,16 +158,7 @@ class FormValidator extends ConstraintValidator
                 $this->resolvedGroups = new \SplObjectStorage();
             }
         } elseif (!$form->isSynchronized()) {
-            $childrenSynchronized = true;
-
-            /** @var FormInterface $child */
-            foreach ($form as $child) {
-                if (!$child->isSynchronized()) {
-                    $childrenSynchronized = false;
-                    $this->context->setNode($this->context->getValue(), $child, $this->context->getMetadata(), $this->context->getPropertyPath());
-                    $validator->atPath(\sprintf('children[%s]', $child->getName()))->validate($child, $formConstraint);
-                }
-            }
+            $childrenSynchronized = $this->validateUnsynchronizedChildren($form, $validator, $formConstraint);
 
             // Mark the form with an error if it is not synchronized BUT all
             // of its children are synchronized. If any child is not
@@ -171,12 +167,14 @@ class FormValidator extends ConstraintValidator
             // lead to duplicate errors if error bubbling is enabled on the
             // child.
             // See also https://github.com/symfony/symfony/issues/4359
-            if ($childrenSynchronized) {
+            $failure = $form->getTransformationFailure();
+
+            if ($failure instanceof MissingConstructorArgumentsException) {
+                $this->validateEmptyArguments($form, $failure, $formConstraint);
+            } elseif ($childrenSynchronized) {
                 $clientDataAsString = \is_scalar($form->getViewData())
                     ? (string) $form->getViewData()
                     : get_debug_type($form->getViewData());
-
-                $failure = $form->getTransformationFailure();
 
                 $this->context->setConstraint($formConstraint);
                 $this->context->buildViolation($failure->getInvalidMessage() ?? $config->getOption('invalid_message'))
@@ -205,11 +203,85 @@ class FormValidator extends ConstraintValidator
     }
 
     /**
+     * Validates the unsynchronized children of the form, including the ones of its children that inherit its data.
+     *
+     * @return bool Whether all these children are synchronized
+     */
+    private function validateUnsynchronizedChildren(FormInterface $form, ContextualValidatorInterface $validator, Form $formConstraint, string $path = ''): bool
+    {
+        $synchronized = true;
+
+        foreach ($form as $child) {
+            $childPath = $path.\sprintf('children[%s]', $child->getName());
+
+            if (!$child->isSynchronized()) {
+                $synchronized = false;
+                $this->context->setNode($this->context->getValue(), $child, $this->context->getMetadata(), $this->context->getPropertyPath());
+                $validator->atPath($childPath)->validate($child, $formConstraint);
+            } elseif ($child->getConfig()->getInheritData() && !$this->validateUnsynchronizedChildren($child, $validator, $formConstraint, $childPath.'.')) {
+                $synchronized = false;
+            }
+        }
+
+        return $synchronized;
+    }
+
+    /**
+     * Reports the fields whose empty data could not be passed to the constructor of the data class.
+     *
+     * There is no object to validate, so the constraints of the property a field is mapped to are validated against its data.
+     * The violations are reported like transformation failures of the field, since its parent form is not synchronized.
+     */
+    private function validateEmptyArguments(FormInterface $form, MissingConstructorArgumentsException $failure, Form $formConstraint): void
+    {
+        $groups = $this->getValidationGroups($form);
+
+        foreach ($failure->emptyForms as $property => $emptyForm) {
+            $path = \sprintf('children[%s]', $emptyForm->getName());
+
+            for ($parent = $emptyForm->getParent(); $parent !== $form; $parent = $parent->getParent()) {
+                $path = \sprintf('children[%s].', $parent->getName()).$path;
+            }
+
+            $violations = $groups ? $this->context->getValidator()->validatePropertyValue($failure->class, $property, $emptyForm->getData(), $groups) : [];
+
+            $this->context->setConstraint($formConstraint);
+
+            foreach ($violations as $violation) {
+                $builder = $this->context->buildViolation($violation->getMessageTemplate(), $violation->getParameters())
+                    ->atPath($path)
+                    ->setInvalidValue($violation->getInvalidValue())
+                    ->setCode(Form::NOT_SYNCHRONIZED_ERROR)
+                    ->setCause($violation);
+
+                if (null !== $plural = $violation->getPlural()) {
+                    $builder->setPlural($plural);
+                }
+
+                $builder->addViolation();
+            }
+
+            if (!\count($violations)) {
+                $config = $emptyForm->getConfig();
+                $viewData = $emptyForm->getViewData();
+
+                $this->context->buildViolation($config->getOption('invalid_message'))
+                    ->atPath($path)
+                    ->setParameters(array_replace(['{{ value }}' => \is_scalar($viewData) ? (string) $viewData : get_debug_type($viewData)], $config->getOption('invalid_message_parameters')))
+                    ->setInvalidValue($viewData)
+                    ->setCode(Form::NOT_SYNCHRONIZED_ERROR)
+                    ->setCause($failure)
+                    ->addViolation();
+            }
+        }
+    }
+
+    /**
      * Returns the validation groups of the given form.
      *
-     * @return string|GroupSequence|array<string|GroupSequence>
+     * @return string|GroupSequence|array<string|GroupSequence>|false
      */
-    private function getValidationGroups(FormInterface $form): string|GroupSequence|array
+    private function getValidationGroups(FormInterface $form): string|GroupSequence|array|false
     {
         // Determine the clicked button of the complete form tree
         $clickedButton = null;
@@ -250,12 +322,17 @@ class FormValidator extends ConstraintValidator
      *
      * @param-immediately-invoked-callable $groups
      *
-     * @return GroupSequence|array<string|GroupSequence>
+     * @return GroupSequence|array<string|GroupSequence>|false
      */
-    private static function resolveValidationGroups(string|GroupSequence|array|callable $groups, FormInterface $form): GroupSequence|array
+    private static function resolveValidationGroups(string|GroupSequence|array|callable $groups, FormInterface $form): GroupSequence|array|false
     {
         if (!\is_string($groups) && \is_callable($groups)) {
             $groups = $groups($form);
+        }
+
+        // A callable may return false to skip the constraints
+        if (false === $groups) {
+            return false;
         }
 
         if ($groups instanceof GroupSequence) {

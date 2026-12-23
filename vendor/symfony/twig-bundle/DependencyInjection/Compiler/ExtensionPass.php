@@ -12,16 +12,13 @@
 namespace Symfony\Bundle\TwigBundle\DependencyInjection\Compiler;
 
 use Symfony\Bridge\Twig\Extension\FormExtension;
-use Symfony\Component\Asset\Packages;
+use Symfony\Bundle\TwigBundle\Routing\TemplateRouteProcessor;
 use Symfony\Component\DependencyInjection\Alias;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\Emoji\EmojiTransliterator;
-use Symfony\Component\ExpressionLanguage\Expression;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\Stopwatch\Stopwatch;
-use Symfony\Component\Workflow\Workflow;
-use Symfony\Component\Yaml\Yaml;
+use Twig\Loader\FilesystemLoader;
 
 /**
  * @author Jean-François Simon <jeanfrancois.simon@sensiolabs.com>
@@ -30,41 +27,16 @@ class ExtensionPass implements CompilerPassInterface
 {
     public function process(ContainerBuilder $container): void
     {
-        if (!class_exists(Packages::class)) {
-            $container->removeDefinition('twig.extension.assets');
-        }
-
-        if (!class_exists(\Transliterator::class) || !class_exists(EmojiTransliterator::class)) {
-            $container->removeDefinition('twig.extension.emoji');
-        }
-
-        if (!class_exists(Expression::class)) {
-            $container->removeDefinition('twig.extension.expression');
-        }
-
-        if (!interface_exists(UrlGeneratorInterface::class)) {
-            $container->removeDefinition('twig.extension.routing');
-        }
-
-        if (!class_exists(Yaml::class)) {
-            $container->removeDefinition('twig.extension.yaml');
-        }
-
-        if (!$container->has('asset_mapper')) {
-            // edge case where AssetMapper is installed, but not enabled
-            $container->removeDefinition('twig.extension.importmap');
-            $container->removeDefinition('twig.runtime.importmap');
-        }
-
         $viewDir = \dirname((new \ReflectionClass(FormExtension::class))->getFileName(), 2).'/Resources/views';
         $templateIterator = $container->getDefinition('twig.template_iterator');
         $templatePaths = $templateIterator->getArgument(1);
         $loader = $container->getDefinition('twig.loader.native_filesystem');
 
+        // these directories ship with the bridge, false tells the loader not to check them on each request
         if ($container->has('mailer')) {
             $emailPath = $viewDir.'/Email';
-            $loader->addMethodCall('addPath', [$emailPath, 'email']);
-            $loader->addMethodCall('addPath', [$emailPath, '!email']);
+            $loader->addMethodCall('addPath', [$emailPath, 'email', false]);
+            $loader->addMethodCall('addPath', [$emailPath, '!email', false]);
             $templatePaths[$emailPath] = 'email';
         }
 
@@ -72,14 +44,20 @@ class ExtensionPass implements CompilerPassInterface
             $container->getDefinition('twig.extension.form')->addTag('twig.extension');
 
             $coreThemePath = $viewDir.'/Form';
-            $loader->addMethodCall('addPath', [$coreThemePath]);
+            $loader->addMethodCall('addPath', [$coreThemePath, FilesystemLoader::MAIN_NAMESPACE, false]);
             $templatePaths[$coreThemePath] = null;
+            $templateIterator->replaceArgument(4, $coreThemePath);
         }
 
         $templateIterator->replaceArgument(1, $templatePaths);
 
         if ($container->has('router')) {
             $container->getDefinition('twig.extension.routing')->addTag('twig.extension');
+        }
+
+        if ($container->hasDefinition('routing.loader')) {
+            $routingLoader = $container->getDefinition('routing.loader');
+            $routingLoader->replaceArgument(3, [...$routingLoader->getArgument(3), new Definition(TemplateRouteProcessor::class)]);
         }
 
         if ($container->has('html_sanitizer')) {
@@ -136,9 +114,7 @@ class ExtensionPass implements CompilerPassInterface
             $container->getDefinition('twig.extension.emoji')->addTag('twig.extension');
         }
 
-        if (!class_exists(Workflow::class) || !$container->has('workflow.registry')) {
-            $container->removeDefinition('workflow.twig_extension');
-        } else {
+        if ($container->hasDefinition('workflow.twig_extension')) {
             $container->getDefinition('workflow.twig_extension')->addTag('twig.extension');
         }
 

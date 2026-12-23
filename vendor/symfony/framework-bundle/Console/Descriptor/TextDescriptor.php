@@ -20,8 +20,10 @@ use Symfony\Component\DependencyInjection\Alias;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\Argument\EnvClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
+use Symfony\Component\DependencyInjection\Argument\LazyProxyArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
+use Symfony\Component\DependencyInjection\Argument\TaggedClassMapArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -415,10 +417,18 @@ class TextDescriptor extends Descriptor
                     }
 
                     foreach ($argument->getValues() as $ref) {
-                        $argumentsInformation[] = \sprintf('- Service(%s)', $ref);
+                        $argumentsInformation[] = '- '.($ref instanceof LazyProxyArgument ? self::formatLazyProxyArgument($ref) : \sprintf('Service(%s)', $ref));
+                    }
+                } elseif ($argument instanceof TaggedClassMapArgument) {
+                    $argumentsInformation[] = \sprintf('Tagged class map for "%s"%s', $argument->getTag(), $options['is_debug'] ? '' : \sprintf(' (%d element(s))', \count($argument->getValues())));
+
+                    foreach ($argument->getValues() as $key => $class) {
+                        $argumentsInformation[] = \sprintf('- %s => %s', $key, $class);
                     }
                 } elseif ($argument instanceof ServiceLocatorArgument) {
                     $argumentsInformation[] = \sprintf('Service locator (%d element(s))', \count($argument->getValues()));
+                } elseif ($argument instanceof LazyProxyArgument) {
+                    $argumentsInformation[] = self::formatLazyProxyArgument($argument);
                 } elseif ($argument instanceof EnvClosureArgument) {
                     $argumentsInformation[] = \sprintf('%s (%s%s)', $argument->isStringable() ? 'Stringable env closure' : 'Env closure', $argument->getValue(), null !== $argument->getDefault() ? ', default: '.$this->formatParameter($argument->getDefault()) : '');
                 } elseif ($argument instanceof Definition) {
@@ -525,6 +535,8 @@ class TextDescriptor extends Descriptor
                         ['<info>Default value</>', $env['default_available'] ? $dump($env['default_value']) : 'n/a'],
                         ['<info>Real value</>', $env['runtime_available'] ? $dump($env['runtime_value']) : 'n/a'],
                         ['<info>Processed value</>', $env['default_available'] || $env['runtime_available'] ? $dump($env['processed_value']) : 'n/a'],
+                        ['<info>Used</>', $env['used'] ? 'yes' : 'no'],
+                        ['<info>Inlined</>', $env['inlined'] ? 'yes' : 'no'],
                     ]);
                 }
             }
@@ -548,6 +560,8 @@ class TextDescriptor extends Descriptor
         $missing = [];
         foreach ($envs as $env) {
             if (isset($rows[$env['name']])) {
+                $rows[$env['name']][3] = $rows[$env['name']][3] || $env['used'];
+                $rows[$env['name']][4] = $rows[$env['name']][4] || $env['inlined'];
                 continue;
             }
 
@@ -555,14 +569,30 @@ class TextDescriptor extends Descriptor
                 $env['name'],
                 $env['default_available'] ? $dump($env['default_value']) : 'n/a',
                 $env['runtime_available'] ? $dump($env['runtime_value']) : 'n/a',
+                $env['used'],
+                $env['inlined'],
             ];
-            if (!$env['default_available'] && !$env['runtime_available']) {
+            // the "default" processor carries the fallback, so an unset variable is not missing
+            if (!$env['default_available'] && !$env['runtime_available'] && !\in_array('default', explode(':', $env['processor']), true)) {
                 $missing[$env['name']] = true;
             }
         }
 
-        $options['output']->table(['Name', 'Default value', 'Real value'], $rows);
+        $hasInlined = false;
+        $rows = array_map(static function ($row) use (&$hasInlined) {
+            $hasInlined = $hasInlined || $row[4];
+            $row[3] = $row[3] ? 'yes' : 'no';
+            $row[4] = $row[4] ? 'yes' : 'no';
+
+            return $row;
+        }, $rows);
+
+        $options['output']->table(['Name', 'Default value', 'Real value', 'Used', 'Inlined'], $rows);
         $options['output']->comment('Note real values might be different between web and CLI.');
+
+        if ($hasInlined) {
+            $options['output']->comment('Inlined variables were read in at least one place when the container was compiled, so the container must be rebuilt for a new value to apply.');
+        }
 
         if ($missing) {
             $options['output']->warning('The following variables are missing:');
@@ -748,5 +778,12 @@ class TextDescriptor extends Descriptor
             isset($options['raw_text']) && $options['raw_text'] ? strip_tags($content) : $content,
             isset($options['raw_output']) ? !$options['raw_output'] : true
         );
+    }
+
+    private static function formatLazyProxyArgument(LazyProxyArgument $argument): string
+    {
+        [$reference, $interfaces] = $argument->getValues();
+
+        return \sprintf('Lazy Proxy for Service(%s)%s', (string) $reference, $interfaces ? \sprintf(' implementing "%s"', implode('", "', $interfaces)) : '');
     }
 }

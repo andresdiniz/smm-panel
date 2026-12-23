@@ -37,6 +37,13 @@ permissions when browsing that URL path:
             - { path: ^/admin, roles: ROLE_ADMIN }
             # ...
 
+If the dashboard route is restricted with the ``routeOptions`` of the
+``#[AdminDashboard]`` attribute (e.g. a ``host`` or the ``requirements`` of a
+placeholder), all the routes of the dashboard have the same restrictions, so a
+security rule that matches those same requests covers the entire backend (unless
+some ``#[AdminRoute]`` attribute defines its own ``host``, ``schemes`` or
+``requirements``, which win over the ones of the dashboard).
+
 Alternatively you can use the `#[IsGranted] attribute`_. However, this can be
 cumbersome because you must apply it to all dashboard controllers and to all the
 :doc:`CRUD controllers </crud>`::
@@ -145,7 +152,9 @@ Restrict Access to Actions
 --------------------------
 
 Use the ``setPermission()`` method to define the security permission required to
-see the action link/button::
+see the action link/button and to run the action. This works both for built-in
+actions and for :ref:`custom actions <actions-custom>`. If users without this
+permission open the URL of the action, they see a "Forbidden Action" error::
 
     use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
     use EasyCorp\Bundle\EasyAdminBundle\Config\Actions;
@@ -168,6 +177,24 @@ see the action link/button::
         ;
     }
 
+If several actions run the same CRUD controller method (for example, two actions
+on different pages that call ``linkToCrudAction('renderInvoice')``), users can
+run that method when at least one of those actions is enabled and they have its
+permission. An action without a permission allows everyone to run the method,
+even if other actions that run the same method require a permission.
+
+To require the same permission no matter which action runs the method, set that
+permission on all those actions, or add the ``#[IsGranted]`` attribute to the
+controller method.
+
+.. caution::
+
+    Permissions only hide the buttons of the actions that use ``linkToUrl()``,
+    or ``linkToRoute()`` with a route that isn't a custom action of the same
+    CRUD controller, because EasyAdmin can't check those URLs. Protect them with
+    the ``#[IsGranted]`` attribute or with the ``access_control`` option of
+    Symfony Security.
+
 .. _security-fields:
 
 Restrict Access to Fields
@@ -189,6 +216,31 @@ the ``setPermission()`` method::
             // ...
         ];
     }
+
+The ``setPermission()`` method also works in form tabs, columns and fieldsets.
+In that case, the permission also applies to all the fields defined inside
+them, so you don't have to repeat it in each field::
+
+    use EasyCorp\Bundle\EasyAdminBundle\Field\FormField;
+    use EasyCorp\Bundle\EasyAdminBundle\Field\IntegerField;
+    use EasyCorp\Bundle\EasyAdminBundle\Field\NumberField;
+
+    public function configureFields(string $pageName): iterable
+    {
+        return [
+            // ...
+
+            // users must have this permission/role to see this tab and its fields
+            FormField::addTab('Sales')->setPermission('ROLE_FINANCE'),
+            IntegerField::new('sales'),
+            NumberField::new('commission'),
+        ];
+    }
+
+The search, the sort and the filters of the ``index`` page (and the search of
+the autocomplete feature of association fields) ignore the properties of the
+fields that the user isn't allowed to see. Otherwise, the results could reveal
+the values of those properties.
 
 You can also restrict which items users can see in the ``index`` and ``detail``
 pages thanks to the ``setEntityPermission()`` method. This value is passed as
@@ -224,6 +276,18 @@ permissions to see some items:
 
 .. image:: images/easyadmin-list-hidden-results.png
    :alt: Index page with some results hidden because user does not have enough permissions
+
+The entity permission also applies when the form of the CRUD controller is
+nested in the form of another CRUD controller (with the
+``renderAsEmbeddedForm()`` option of ``AssociationField`` or with the entries
+of a ``CollectionField``). If the user doesn't have permission to access the
+associated entity, or any of the entries of the collection, the whole field is
+removed from the form and its contents don't change when submitting the form.
+If the entity permission denies the creation of new entities (it's checked
+with a ``null`` subject, as in the ``new`` page), users can't add new entries
+to the collection, and the embedded form of an empty association is removed.
+The permissions of the actions of that CRUD controller (configured with
+``setPermission()``) don't apply to these nested forms.
 
 .. _security-expressions:
 

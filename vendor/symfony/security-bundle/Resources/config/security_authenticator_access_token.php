@@ -33,7 +33,9 @@ use Jose\Component\Signature\Algorithm\PS512;
 use Jose\Component\Signature\Algorithm\RS256;
 use Jose\Component\Signature\Algorithm\RS384;
 use Jose\Component\Signature\Algorithm\RS512;
+use Symfony\Bundle\SecurityBundle\Controller\ProtectedResourceMetadataController;
 use Symfony\Component\Security\Http\AccessToken\ChainAccessTokenExtractor;
+use Symfony\Component\Security\Http\AccessToken\Dpop\DpopSenderConstraint;
 use Symfony\Component\Security\Http\AccessToken\FormEncodedBodyExtractor;
 use Symfony\Component\Security\Http\AccessToken\HeaderAccessTokenExtractor;
 use Symfony\Component\Security\Http\AccessToken\OAuth2\Oauth2TokenHandler;
@@ -42,11 +44,27 @@ use Symfony\Component\Security\Http\AccessToken\Oidc\OidcTokenHandler;
 use Symfony\Component\Security\Http\AccessToken\Oidc\OidcUserInfoTokenHandler;
 use Symfony\Component\Security\Http\AccessToken\QueryAccessTokenExtractor;
 use Symfony\Component\Security\Http\Authenticator\AccessTokenAuthenticator;
+use Symfony\Component\Security\Http\Authorization\InsufficientScopeAccessDeniedHandler;
+use Symfony\Component\Security\Http\Authorization\OAuth2ScopeVoter;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 return static function (ContainerConfigurator $container) {
+    $container->parameters()
+        // the protected resource metadata route loader is wired on this parameter, which the
+        // "access_token" firewall factory fills in; it stays empty when no firewall declares one
+        ->set('security.access_token.resource_metadata_paths', [])
+    ;
+
     $container->services()
         ->set('security.access_token_extractor.header', HeaderAccessTokenExtractor::class)
+
+        // RFC 9449, Section 7.1: a DPoP-bound access token is presented under the "DPoP" scheme and not
+        // under "Bearer", so that a resource server never takes one for a token anybody may present
+        ->set('security.access_token_extractor.dpop_header', HeaderAccessTokenExtractor::class)
+            ->args([
+                'Authorization',
+                'DPoP',
+            ])
         ->set('security.access_token_extractor.query_string', QueryAccessTokenExtractor::class)
         ->set('security.access_token_extractor.request_body', FormEncodedBodyExtractor::class)
 
@@ -59,6 +77,45 @@ return static function (ContainerConfigurator $container) {
                 null,
                 null,
                 null,
+                null,
+                null,
+            ])
+
+        ->set('security.authenticator.access_token.sender_constraint.dpop', DpopSenderConstraint::class)
+            ->abstract()
+            ->args([
+                abstract_arg('signature algorithms'),
+                abstract_arg('proof replay cache'),
+                service('clock'),
+                abstract_arg('proof lifetime'),
+                abstract_arg('allowed time drift'),
+                service('logger')->nullOnInvalid(),
+            ])
+
+        // the DPoP proofs already seen and the provider sessions that ended, which every server must share
+        ->set('cache.security')
+            ->parent('cache.app')
+            ->private()
+            ->tag('cache.pool')
+            ->tag('kernel.test_state', ['method' => 'clear'])
+            ->tag('container.remove_if_missing', ['service' => 'cache.app'])
+
+        ->set('security.authenticator.access_token.protected_resource_metadata_controller', ProtectedResourceMetadataController::class)
+            ->public()
+            ->args([
+                [],
+            ])
+
+        ->set('security.access.oauth2_scope_voter', OAuth2ScopeVoter::class)
+            ->tag('security.voter', ['priority' => 245])
+
+        ->set('security.access_token.access_denied_handler', InsufficientScopeAccessDeniedHandler::class)
+            ->abstract()
+            ->args([
+                abstract_arg('realm'),
+                service('security.access.denied_handler')->nullOnInvalid(),
+                abstract_arg('resource metadata uri'),
+                abstract_arg('sender constraint'),
             ])
 
         ->set('security.authenticator.access_token.chain_extractor', ChainAccessTokenExtractor::class)
@@ -91,6 +148,8 @@ return static function (ContainerConfigurator $container) {
                 'sub',
                 service('logger')->nullOnInvalid(),
                 service('clock'),
+                0,
+                false,
             ])
 
         ->set('security.access_token_handler.oidc_discovery.http_client', HttpClientInterface::class)
@@ -194,12 +253,25 @@ return static function (ContainerConfigurator $container) {
         ->set('security.access_token_handler.oidc.encryption.A256GCM', A256GCM::class)
             ->tag('security.access_token_handler.oidc.encryption_algorithm')
 
+        // the discovery documents and the keys of the providers, read by the "oidc", "oidc_user_info" and "oauth2" token handlers and by "oidc_login"
+        ->set('cache.security.discovery')
+            ->parent('cache.app')
+            ->private()
+            ->tag('cache.pool')
+            ->tag('kernel.test_state', ['method' => 'clear'])
+            ->tag('container.remove_if_missing', ['service' => 'cache.app'])
+
         // OAuth2 Introspection (RFC 7662)
         ->set('security.access_token_handler.oauth2', Oauth2TokenHandler::class)
             ->abstract()
             ->args([
                 service('http_client'),
                 service('logger')->nullOnInvalid(),
+                abstract_arg('audiences'),
+                abstract_arg('issuer'),
+                abstract_arg('claim'),
+                service('clock'),
+                abstract_arg('allowed time drift'),
             ])
 
         ->set('security.access_token_handler.oidc.generator', OidcTokenGenerator::class)

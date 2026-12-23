@@ -12,6 +12,7 @@
 namespace Symfony\Component\RateLimiter\Policy;
 
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\RateLimiter\Exception\InvalidIntervalException;
 use Symfony\Component\RateLimiter\Exception\MaxWaitDurationExceededException;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
@@ -55,11 +56,15 @@ final class FixedWindowLimiter implements LimiterInterface
             throw new \InvalidArgumentException(\sprintf('The "anchorAt" option of "%s" requires an interval of at least one month.', __CLASS__));
         }
 
+        $this->intervalInSeconds = TimeUtil::dateIntervalToSeconds($interval);
+        if ($this->intervalInSeconds < 1) {
+            throw new InvalidIntervalException(\sprintf('The interval must be positive integer, "%d" given.', $this->intervalInSeconds));
+        }
+
         $this->storage = $storage;
         $this->lock = $lock;
         $this->id = $id;
         $this->interval = $interval;
-        $this->intervalInSeconds = TimeUtil::dateIntervalToSeconds($interval);
     }
 
     public function reserve(int $tokens = 1, ?float $maxTime = null): Reservation
@@ -75,13 +80,14 @@ final class FixedWindowLimiter implements LimiterInterface
             $window = $this->storage->fetch($this->id);
 
             if (null !== $this->anchorAt) {
-                $nowDt = new \DateTimeImmutable(\sprintf('@%d', $now));
-                if (!$window instanceof CalendarAlignedWindow || $nowDt < $window->getPeriodStart() || $nowDt >= $window->getPeriodEnd()) {
+                $nowDt = \DateTimeImmutable::createFromTimestamp((int) $now);
+                if (!$window instanceof CalendarAlignedWindow || $nowDt < $window->getPeriodStart()) {
                     [$periodStart, $periodEnd] = $this->computePeriod($nowDt);
-                    $window = new CalendarAlignedWindow($this->id, $this->limit, $periodStart, $periodEnd);
+                    $window = new CalendarAlignedWindow($this->id, $this->limit, $periodStart, $periodEnd, $this->interval);
                 }
+                $window->configure($this->interval, $this->limit, $this->anchorAt, $now);
             } elseif (!$window instanceof Window) {
-                $window = new Window($this->id, $this->intervalInSeconds, $this->limit);
+                $window = new Window($this->id, $this->intervalInSeconds, $this->limit, $now);
             } else {
                 $window->configure($this->intervalInSeconds, $this->limit);
             }
@@ -92,7 +98,7 @@ final class FixedWindowLimiter implements LimiterInterface
 
             if (0 === $tokens) {
                 $waitDuration = $window->calculateTimeForTokens(1, $now);
-                $reservation = new Reservation($now + $waitDuration, new RateLimit($window->getAvailableTokens($now), \DateTimeImmutable::createFromFormat('U', $availableTokens > 0 ? $second : $second + $window->calculateTimeForTokens(1, $second)), true, $this->limit));
+                $reservation = new Reservation($now + $waitDuration, new RateLimit($window->getAvailableTokens($now), \DateTimeImmutable::createFromTimestamp($availableTokens > 0 ? $second : $second + $window->calculateTimeForTokens(1, $second)), true, $this->limit, $this->resetAt($window, $now)));
             } elseif ($availableTokens >= $tokens) {
                 $window->add($tokens, $now);
 
@@ -101,20 +107,20 @@ final class FixedWindowLimiter implements LimiterInterface
                     $retryAfter += $window->calculateTimeForTokens(1, $second);
                 }
 
-                $reservation = new Reservation($now, new RateLimit($window->getAvailableTokens($now), \DateTimeImmutable::createFromFormat('U', $retryAfter), true, $this->limit));
+                $reservation = new Reservation($now, new RateLimit($window->getAvailableTokens($now), \DateTimeImmutable::createFromTimestamp($retryAfter), true, $this->limit, $this->resetAt($window, $now)));
             } else {
                 $waitDuration = $window->calculateTimeForTokens($tokens, $now);
-                $retryAfter = \DateTimeImmutable::createFromFormat('U', $second + $window->calculateTimeForTokens($tokens, $second));
+                $retryAfter = \DateTimeImmutable::createFromTimestamp($second + $window->calculateTimeForTokens($tokens, $second));
 
                 // the tokens are not available yet, even when the computed wait is 0 at the end of a window
                 if (null !== $maxTime && (0.0 === $maxTime || $waitDuration > $maxTime)) {
                     // process needs to wait longer than set interval
-                    throw new MaxWaitDurationExceededException(\sprintf('The rate limiter wait time ("%d" seconds) is longer than the provided maximum time ("%d" seconds).', $waitDuration, $maxTime), new RateLimit($window->getAvailableTokens($now), $retryAfter, false, $this->limit));
+                    throw new MaxWaitDurationExceededException(\sprintf('The rate limiter wait time ("%d" seconds) is longer than the provided maximum time ("%d" seconds).', $waitDuration, $maxTime), new RateLimit($window->getAvailableTokens($now), $retryAfter, false, $this->limit, $this->resetAt($window, $now)));
                 }
 
                 $window->add($tokens, $now);
 
-                $reservation = new Reservation($now + $waitDuration, new RateLimit($window->getAvailableTokens($now), $retryAfter, false, $this->limit));
+                $reservation = new Reservation($now + $waitDuration, new RateLimit($window->getAvailableTokens($now), $retryAfter, false, $this->limit, $this->resetAt($window, $now)));
             }
 
             if (0 !== $tokens) {
@@ -139,6 +145,16 @@ final class FixedWindowLimiter implements LimiterInterface
     public function getAvailableTokens(int $hitCount): int
     {
         return $this->limit - $hitCount;
+    }
+
+    private function resetAt(Window|CalendarAlignedWindow $window, float $now): \DateTimeImmutable
+    {
+        if ($window->getAvailableTokens($now) >= $this->limit) {
+            return \DateTimeImmutable::createFromTimestamp((int) $now);
+        }
+
+        // the window's end is fixed, so the reset must not drift as the clock advances inside it
+        return \DateTimeImmutable::createFromTimestamp((int) ceil($window->calculateAvailabilityTime($this->limit, $now)));
     }
 
     /**

@@ -17,6 +17,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Completion\CompletionInput;
 use Symfony\Component\Console\Completion\CompletionSuggestions;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -56,15 +57,15 @@ final class ImportMapOutdatedCommand extends Command
                 Versions showing in <fg=red>red</> are semver compatible versions and you should upgrading.
                 Versions showing in <fg=yellow>yellow</> are major updates that include backward compatibility breaks according to semver.
 
-                   <info>php %command.full_name%</info>
+                   <info>%command.invocation%</info>
 
                 Or specific packages only:
 
-                   <info>php %command.full_name% <packages></info>
+                   <info>%command.invocation% <packages></info>
 
                 The <info>--format</info> option specifies the format of the command output:
 
-                  <info>php %command.full_name% --format=json</info>
+                  <info>%command.invocation% --format=json</info>
 
                 EOT
             );
@@ -74,8 +75,10 @@ final class ImportMapOutdatedCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
         $packages = $input->getArgument('packages');
+        $withheldColumn = 0 < $this->updateChecker->getMinimumReleaseAge();
         $packagesUpdateInfos = $this->updateChecker->getAvailableUpdates($packages);
-        $packagesUpdateInfos = array_filter($packagesUpdateInfos, static fn ($packageUpdateInfo) => $packageUpdateInfo->hasUpdate());
+        $availableUpdates = array_filter($packagesUpdateInfos, static fn ($packageUpdateInfo) => $packageUpdateInfo->hasUpdate());
+        $packagesUpdateInfos = array_filter($packagesUpdateInfos, static fn ($packageUpdateInfo) => $packageUpdateInfo->hasUpdate() || null !== $packageUpdateInfo->withheldVersion);
         if (!$packagesUpdateInfos) {
             if ('json' === $input->getOption('format')) {
                 $io->writeln('[]');
@@ -86,30 +89,53 @@ final class ImportMapOutdatedCommand extends Command
             return Command::SUCCESS;
         }
 
-        $displayData = array_map(static fn (string $importName, PackageUpdateInfo $packageUpdateInfo) => [
-            'name' => $importName,
-            'current' => $packageUpdateInfo->currentVersion,
-            'latest' => $packageUpdateInfo->latestVersion,
-            'latest-status' => PackageUpdateInfo::UPDATE_TYPE_MAJOR === $packageUpdateInfo->updateType ? 'update-possible' : 'semver-safe-update',
-        ], array_keys($packagesUpdateInfos), $packagesUpdateInfos);
+        $displayData = array_map(static function (string $importName, PackageUpdateInfo $packageUpdateInfo) use ($withheldColumn) {
+            $datum = [
+                'name' => $importName,
+                'current' => $packageUpdateInfo->currentVersion,
+                'latest' => $packageUpdateInfo->latestVersion,
+            ];
+
+            if ($withheldColumn) {
+                $datum['withheld'] = $packageUpdateInfo->withheldVersion;
+            }
+
+            if (!$packageUpdateInfo->hasUpdate()) {
+                $datum['latest-status'] = 'withheld';
+            } else {
+                $datum['latest-status'] = PackageUpdateInfo::UPDATE_TYPE_MAJOR === $packageUpdateInfo->updateType ? 'update-possible' : 'semver-safe-update';
+            }
+
+            return $datum;
+        }, array_keys($packagesUpdateInfos), $packagesUpdateInfos);
 
         if ('json' === $input->getOption('format')) {
-            $io->writeln(json_encode($displayData, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+            $io->writeln(json_encode($displayData, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_INVALID_UTF8_SUBSTITUTE), OutputInterface::OUTPUT_RAW);
         } else {
             $table = $io->createTable();
-            $table->setHeaders(['Package', 'Current', 'Latest']);
+            $table->setHeaders($withheldColumn ? ['Package', 'Current', 'Latest', 'Withheld'] : ['Package', 'Current', 'Latest']);
             foreach ($displayData as $datum) {
                 $color = self::COLOR_MAPPING[$datum['latest-status']] ?? 'default';
-                $table->addRow([
-                    \sprintf('<fg=%s>%s</>', $color, $datum['name']),
+                $row = [
+                    \sprintf('<fg=%s>%s</>', $color, OutputFormatter::escape($datum['name'])),
                     $datum['current'],
-                    \sprintf('<fg=%s>%s</>', $color, $datum['latest']),
-                ]);
+                    \sprintf('<fg=%s>%s</>', $color, OutputFormatter::escape($datum['latest'])),
+                ];
+
+                if ($withheldColumn) {
+                    $row[] = $datum['withheld'] ?? '';
+                }
+
+                $table->addRow($row);
             }
             $table->render();
+
+            if ($withheldColumn) {
+                $io->comment('Versions in the "Withheld" column are published but too recent for "asset_mapper.minimum_release_age".');
+            }
         }
 
-        return Command::FAILURE;
+        return $availableUpdates ? Command::FAILURE : Command::SUCCESS;
     }
 
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void

@@ -17,8 +17,10 @@ use Symfony\Component\DependencyInjection\Alias;
 use Symfony\Component\DependencyInjection\Argument\AbstractArgument;
 use Symfony\Component\DependencyInjection\Argument\EnvClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
+use Symfony\Component\DependencyInjection\Argument\LazyProxyArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
+use Symfony\Component\DependencyInjection\Argument\TaggedClassMapArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
@@ -120,8 +122,8 @@ class XmlDescriptor extends Descriptor
         foreach ($logs as $log) {
             $deprecationsXML->appendChild($deprecationXML = $dom->createElement('deprecation'));
             $deprecationXML->setAttribute('count', $log['count']);
-            $deprecationXML->appendChild($dom->createElement('message', $log['message']));
-            $deprecationXML->appendChild($dom->createElement('file', $log['file']));
+            $deprecationXML->appendChild($dom->createElement('message'))->appendChild($dom->createTextNode($log['message']));
+            $deprecationXML->appendChild($dom->createElement('file'))->appendChild($dom->createTextNode($log['file']));
             $deprecationXML->appendChild($dom->createElement('line', $log['line']));
             $remainingCount += $log['count'];
         }
@@ -449,6 +451,24 @@ class XmlDescriptor extends Descriptor
 
                 foreach ($this->getArgumentNodes($argument->getValues(), $dom, $container) as $childArgumentXML) {
                     $argumentXML->appendChild($childArgumentXML);
+                }
+            } elseif ($argument instanceof TaggedClassMapArgument) {
+                $argumentXML->setAttribute('type', 'tagged_class_map');
+                $argumentXML->setAttribute('tag', $argument->getTag());
+
+                foreach ($this->getArgumentNodes($argument->getValues(), $dom, $container) as $childArgumentXML) {
+                    $argumentXML->appendChild($childArgumentXML);
+                }
+            } elseif ($argument instanceof LazyProxyArgument) {
+                [$reference, $interfaces] = $argument->getValues();
+
+                $argumentXML->setAttribute('type', 'lazy_proxy');
+                $argumentXML->setAttribute('id', (string) $reference);
+
+                foreach ($interfaces as $interface) {
+                    $interfaceXML = $dom->createElement('interface');
+                    $interfaceXML->appendChild(new \DOMText($interface));
+                    $argumentXML->appendChild($interfaceXML);
                 }
             } elseif ($argument instanceof EnvClosureArgument) {
                 $argumentXML->setAttribute('type', 'env_closure');

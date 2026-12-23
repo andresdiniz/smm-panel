@@ -14,6 +14,7 @@ namespace Symfony\Component\DependencyInjection;
 use Symfony\Component\DependencyInjection\Exception\EnvNotFoundException;
 use Symfony\Component\DependencyInjection\Exception\ParameterCircularReferenceException;
 use Symfony\Component\DependencyInjection\Exception\RuntimeException;
+use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
@@ -26,6 +27,7 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
     /** @var \Traversable<EnvVarLoaderInterface> */
     private \Traversable $originalLoaders;
     private array $loadedVars = [];
+    private ?bool $resolvesPlainEnvVars = null;
 
     /**
      * @param \Traversable<EnvVarLoaderInterface>|null $loaders
@@ -108,6 +110,20 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
                 throw new RuntimeException(\sprintf('"%s" is not a "%s".', $backedEnumClassName, \BackedEnum::class));
             }
 
+            if (\is_string($backedEnumValue) && 'int' === (new \ReflectionEnum($backedEnumClassName))->getBackingType()->getName()) {
+                $number = is_numeric($backedEnumValue) ? $backedEnumValue + 0 : null;
+
+                if (\is_float($number) && \PHP_INT_MIN <= $number && $number < \PHP_INT_MAX && floor($number) === $number) {
+                    $number = (int) $number;
+                }
+
+                if (!\is_int($number)) {
+                    throw new RuntimeException(\sprintf('Enum value "%s" is not backed by "%s".', $backedEnumValue, $backedEnumClassName));
+                }
+
+                return $backedEnumClassName::tryFrom($number) ?? throw new RuntimeException(\sprintf('Enum value "%s" is not backed by "%s".', $backedEnumValue, $backedEnumClassName));
+            }
+
             return $backedEnumClassName::tryFrom($backedEnumValue) ?? throw new RuntimeException(\sprintf('Enum value "%s" is not backed by "%s".', $backedEnumValue, $backedEnumClassName));
         }
 
@@ -132,10 +148,12 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
             }
 
             try {
-                $env = $getEnv($next);
+                if (str_contains($next, ':') || !$this->isUndefined($next)) {
+                    $env = $getEnv($next);
 
-                if ('' !== $env && null !== $env) {
-                    return $env;
+                    if ('' !== $env && null !== $env) {
+                        return $env;
+                    }
                 }
             } catch (EnvNotFoundException) {
                 // no-op
@@ -168,10 +186,13 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
             $prefix = 'string';
         }
 
+        // web servers pass request headers as HTTP_* vars, which some SAPIs also expose in $_ENV and getenv()
+        $isHttpName = str_starts_with($name, 'HTTP_');
+
         if (false !== $i || 'string' !== $prefix) {
             $env = $getEnv($name);
-        } elseif ('' === ($env = $_ENV[$name] ?? (str_starts_with($name, 'HTTP_') ? null : ($_SERVER[$name] ?? null)))
-            || (false !== $env && false === $env ??= getenv($name) ?? false) // null is a possible value because of thread safety issues
+        } elseif ('' === ($env = $isHttpName ? (self::isLoadedByDotenv($name) ? $_ENV[$name] ?? null : null) : ($_ENV[$name] ?? $_SERVER[$name] ?? null))
+            || (false !== $env && false === $env ??= getenv($name, $isHttpName) ?? false) // null is a possible value because of thread safety issues
         ) {
             foreach ($this->loadedVars as $i => $vars) {
                 if (false === $env = $vars[$name] ?? $env) {
@@ -263,7 +284,7 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
         }
 
         if ('int' === $prefix) {
-            if (null !== $env && false === $env = filter_var($env, \FILTER_VALIDATE_INT) ?: filter_var($env, \FILTER_VALIDATE_FLOAT)) {
+            if (null !== $env && (false === $env = filter_var($env, \FILTER_VALIDATE_INT) ?: filter_var($env, \FILTER_VALIDATE_FLOAT)) || \is_float($env) && !(\PHP_INT_MIN <= $env && $env < \PHP_INT_MAX)) {
                 throw new RuntimeException(\sprintf('Non-numeric env var "%s" cannot be cast to int.', $name));
             }
 
@@ -338,7 +359,11 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
         }
 
         if ('query_string' === $prefix) {
-            $queryString = parse_url($env, \PHP_URL_QUERY) ?: (parse_url($env, \PHP_URL_SCHEME) ? '' : $env);
+            $queryString = parse_url($env, \PHP_URL_QUERY);
+            if (null === $queryString || false === $queryString) {
+                $queryString = parse_url($env, \PHP_URL_SCHEME) ? '' : $env;
+            }
+
             parse_str($queryString, $result);
 
             return $result;
@@ -387,5 +412,40 @@ class EnvVarProcessor implements EnvVarProcessorInterface, ResetInterface
         if ($this->container instanceof Container) {
             $this->container->resetEnvCache();
         }
+    }
+
+    /**
+     * Tells whether resolving the plain env var would throw an EnvNotFoundException, without throwing it.
+     */
+    private function isUndefined(string $name): bool
+    {
+        if (!$this->resolvesPlainEnvVars ??= $this->container->has($id = 'container.env_var_processors_locator') && ($locator = $this->container->get($id))->has('string') && $this === $locator->get('string')) {
+            return false;
+        }
+
+        $isHttpName = str_starts_with($name, 'HTTP_');
+        if (null !== ($isHttpName ? (self::isLoadedByDotenv($name) ? $_ENV[$name] ?? null : null) : ($_ENV[$name] ?? $_SERVER[$name] ?? null)) || false !== getenv($name, $isHttpName)) {
+            return false;
+        }
+
+        foreach ($this->loadedVars as $vars) {
+            if (\array_key_exists($name, $vars)) {
+                return false;
+            }
+        }
+
+        if (!$this->loaders instanceof \Countable || \count($this->loadedVars) < $this->loaders->count()) {
+            return false;
+        }
+
+        return !$this->container->hasParameter("env($name)");
+    }
+
+    private static function isLoadedByDotenv(string $name): bool
+    {
+        // SYMFONY_DOTENV_VARS can come from the env of the process, so trust it only for the vars that Dotenv checked in this process
+        // older versions of Dotenv don't have getCheckedVars()
+        return class_exists(Dotenv::class, false) && (!method_exists(Dotenv::class, 'getCheckedVars') || \in_array($name, Dotenv::getCheckedVars(), true))
+            && \in_array($name, explode(',', $_SERVER['SYMFONY_DOTENV_VARS'] ?? $_ENV['SYMFONY_DOTENV_VARS'] ?? ''), true);
     }
 }

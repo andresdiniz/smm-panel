@@ -13,6 +13,7 @@ namespace Symfony\Component\DependencyInjection\Compiler;
 
 use Symfony\Component\Config\Resource\ClassExistenceResource;
 use Symfony\Component\DependencyInjection\Argument\EnvClosureArgument;
+use Symfony\Component\DependencyInjection\Argument\LazyProxyArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\Attribute\AutowireDecorated;
@@ -369,48 +370,23 @@ class AutowirePass extends AbstractRecursivePass
                         $value = $attribute->buildDefinition($value, $type, $parameter);
                         $value = $this->doProcessValue($value);
                     } elseif ($lazy = $attribute->lazy) {
+                        if (true === $lazy && !$type) {
+                            throw new AutowiringFailedException($this->currentId, \sprintf('Cannot use #[Autowire] with option "lazy: true" on untyped argument "$%s" for service "%s"; set the option to the interface(s) that should be proxied instead.', $parameter->name, $this->currentId));
+                        }
+
                         if (true === $lazy && str_contains($type, '|')) {
                             throw new AutowiringFailedException($this->currentId, \sprintf('Cannot use #[Autowire] with option "lazy: true" on union types for service "%s"; set the option to the interface(s) that should be proxied instead.', $this->currentId));
                         }
 
                         $value ??= $getValue();
 
-                        if (!$value instanceof Reference || ContainerInterface::EXCEPTION_ON_INVALID_REFERENCE !== $value->getInvalidBehavior() && !$this->container->has((string) $value)) {
+                        if (!$value instanceof Reference) {
                             $arguments[$index] = $value;
 
                             continue 2;
                         }
 
-                        if (!\is_array($lazy)) {
-                            $lazy = str_contains($type, '&') && !str_contains($type, '|') ? explode('&', trim($type, '()')) : (\is_string($lazy) ? [$lazy] : []);
-                        }
-
-                        if (!$lazy && $value instanceof Reference && $this->container->has($value) && $this->container->findDefinition($value)->isLazy()) {
-                            $arguments[$index] = $value;
-
-                            continue 2;
-                        }
-
-                        $proxyType = $lazy ? $type : $this->resolveProxyType($type, $value);
-                        $definition = (new Definition($proxyType))
-                            ->setFactory('current')
-                            ->setArguments([[$value]])
-                            ->setLazy(true);
-
-                        if ($lazy) {
-                            if (!$this->container->getReflectionClass($proxyType, false)) {
-                                $definition->setClass('object');
-                            }
-                            foreach ($lazy as $v) {
-                                $definition->addTag('proxy', ['interface' => $v]);
-                            }
-                        }
-
-                        if ($definition->getClass() !== (string) $value || $definition->getTag('proxy')) {
-                            $value .= '.'.$this->container->hash([$definition->getClass(), $definition->getTag('proxy')]);
-                        }
-                        $this->container->setDefinition($value = '.lazy.'.$value, $definition);
-                        $value = new Reference($value);
+                        $value = new LazyProxyArgument($type ? new TypedReference((string) $value, $type, $value->getInvalidBehavior()) : $value, true === $lazy || \is_string($lazy) && str_contains($type, '&') && !str_contains($type, '|') ? [] : $lazy);
                     }
                     $arguments[$index] = $value;
 
@@ -499,12 +475,14 @@ class AutowirePass extends AbstractRecursivePass
             return $reference;
         }
 
-        if ($filterType && false !== $m = strpbrk($type, '&|')) {
-            $types = array_diff(explode($m[0], $type), ['int', 'string', 'array', 'bool', 'float', 'iterable', 'object', 'callable', 'null']);
+        if ($filterType && strpbrk($type, '&|')) {
+            // a top-level "|" always outranks "&"
+            $glue = str_contains($type, '|') ? '|' : '&';
+            $types = array_diff(explode($glue, $type), ['int', 'string', 'array', 'bool', 'float', 'iterable', 'object', 'callable', 'null']);
 
             sort($types);
 
-            $type = implode($m[0], $types);
+            $type = implode($glue, $types);
         }
 
         $name = $target = (array_filter($reference->getAttributes(), static fn ($a) => $a instanceof Target)[0] ?? null)?->name;
@@ -789,28 +767,6 @@ class AutowirePass extends AbstractRecursivePass
         }
 
         return $alias;
-    }
-
-    /**
-     * Resolves the class name that should be proxied for a lazy service.
-     *
-     * @param string $originalType The original parameter type-hint (e.g., the interface)
-     * @param string $serviceId    The service ID the type-hint resolved to (e.g., the alias)
-     */
-    private function resolveProxyType(string $originalType, string $serviceId): string
-    {
-        if (!$this->container->has($serviceId)) {
-            return $originalType;
-        }
-
-        $resolvedType = $this->container->findDefinition($serviceId)->getClass();
-        $resolvedType = $this->container->getParameterBag()->resolveValue($resolvedType);
-
-        if (!$resolvedType || !$this->container->getReflectionClass($resolvedType, false)) {
-            return $originalType;
-        }
-
-        return $resolvedType;
     }
 
     private function resolveAlias(string $id): string

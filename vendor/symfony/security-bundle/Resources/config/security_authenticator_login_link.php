@@ -33,11 +33,13 @@ return static function (ContainerConfigurator $container) {
 
         ->set('security.authenticator.abstract_login_link_handler', LoginLinkHandler::class)
             ->abstract()
+            ->lazy()
             ->args([
                 service('router'),
                 abstract_arg('user provider'),
                 abstract_arg('signature hasher'),
                 abstract_arg('options'),
+                service('clock')->nullOnInvalid(),
             ])
 
         ->set('security.authenticator.abstract_login_link_signature_hasher', SignatureHasher::class)
@@ -47,7 +49,9 @@ return static function (ContainerConfigurator $container) {
                 new Parameter('kernel.secret'),
                 abstract_arg('expired signature storage'),
                 abstract_arg('max signature uses'),
+                service('clock')->nullOnInvalid(),
             ])
+            ->arg('$purpose', 'login_link')
 
         ->set('security.authenticator.expired_login_link_storage', ExpiredSignatureStorage::class)
             ->abstract()
@@ -59,6 +63,7 @@ return static function (ContainerConfigurator $container) {
         ->set('security.authenticator.cache.expired_links')
             ->parent('cache.app')
             ->private()
+            ->tag('kernel.test_state', ['method' => 'clear'])
 
         ->set('security.authenticator.firewall_aware_login_link_handler', FirewallAwareLoginLinkHandler::class)
             ->args([

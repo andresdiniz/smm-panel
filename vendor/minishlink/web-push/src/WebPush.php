@@ -16,8 +16,10 @@ namespace Minishlink\WebPush;
 use Base64Url\Base64Url;
 use GuzzleHttp\Client;
 use GuzzleHttp\Pool;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 class WebPush
@@ -152,17 +154,11 @@ class WebPush
             foreach ($requests as $request) {
                 $promises[] = $this->client->sendAsync($request)
                     ->then(function ($response) use ($request) {
-                        /** @var ResponseInterface $response * */
+                        /** @var ResponseInterface $response **/
                         return new MessageSentReport($request, $response);
                     })
                     ->otherwise(function ($reason) {
-                        /** @var RequestException $reason **/
-                        if (method_exists($reason, 'getResponse')) {
-                            $response = $reason->getResponse();
-                        } else {
-                            $response = null;
-                        }
-                        return new MessageSentReport($reason->getRequest(), $response, false, $reason->getMessage());
+                        return $this->createRejectedReport($reason);
                     });
             }
 
@@ -203,19 +199,14 @@ class WebPush
         foreach ($batches as $batch) {
             $batch = $this->prepare($batch);
             $pool = new Pool($this->client, $batch, [
-                'requestConcurrency' => $requestConcurrency,
+                'concurrency' => $requestConcurrency,
                 'fulfilled' => function (ResponseInterface $response, int $index) use ($callback, $batch) {
-                    /** @var \Psr\Http\Message\RequestInterface $request **/
+                    /** @var RequestInterface $request **/
                     $request = $batch[$index];
                     $callback(new MessageSentReport($request, $response));
                 },
-                'rejected' => function (RequestException $reason) use ($callback) {
-                    if (method_exists($reason, 'getResponse')) {
-                        $response = $reason->getResponse();
-                    } else {
-                        $response = null;
-                    }
-                    $callback(new MessageSentReport($reason->getRequest(), $response, false, $reason->getMessage()));
+                'rejected' => function ($reason) use ($callback) {
+                    $callback($this->createRejectedReport($reason));
                 },
             ]);
 
@@ -229,7 +220,23 @@ class WebPush
     }
 
     /**
-     * @throws \ErrorException|\Random\RandomException
+     * @param RequestException|ConnectException $reason
+     * @return MessageSentReport
+     */
+    protected function createRejectedReport($reason): MessageSentReport
+    {
+        if ($reason instanceof RequestException) {
+            $response = $reason->getResponse();
+        } else {
+            $response = null;
+        }
+
+        return new MessageSentReport($reason->getRequest(), $response, false, $reason->getMessage());
+    }
+
+    /**
+     * @throws \ErrorException Thrown on php 8.1
+     * @throws \Random\RandomException Thrown on php 8.2 and higher
      */
     protected function prepare(array $notifications): array
     {
@@ -256,7 +263,7 @@ class WebPush
                 $localPublicKey = $encrypted['localPublicKey'];
 
                 $headers = [
-                    'Content-Type' => 'application/octet-stream',
+                    'Content-Type' => $options['contentType'],
                     'Content-Encoding' => $contentEncoding,
                 ];
 
@@ -335,10 +342,10 @@ class WebPush
             $automaticPadding = 0;
         }
 
-        if($automaticPadding > Encryption::MAX_PAYLOAD_LENGTH) {
+        if ($automaticPadding > Encryption::MAX_PAYLOAD_LENGTH) {
             throw new \ValueError('Automatic padding is too large. Max is '.Encryption::MAX_PAYLOAD_LENGTH.'. Recommended max is '.Encryption::MAX_COMPATIBILITY_PAYLOAD_LENGTH.' for compatibility reasons (see README).');
         }
-        if($automaticPadding < 0) {
+        if ($automaticPadding < 0) {
             throw new \ValueError('Padding length should be positive or zero.');
         }
 
@@ -377,6 +384,7 @@ class WebPush
         $this->defaultOptions['topic'] = $defaultOptions['topic'] ?? null;
         $this->defaultOptions['batchSize'] = $defaultOptions['batchSize'] ?? 1000;
         $this->defaultOptions['requestConcurrency'] = $defaultOptions['requestConcurrency'] ?? 100;
+        $this->defaultOptions['contentType'] = $defaultOptions['contentType'] ?? 'application/octet-stream';
 
 
         return $this;

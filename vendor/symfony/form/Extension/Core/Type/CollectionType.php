@@ -18,6 +18,7 @@ use Symfony\Component\Form\FormInterface;
 use Symfony\Component\Form\FormView;
 use Symfony\Component\OptionsResolver\Options;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\PropertyAccess\PropertyPathInterface;
 
 class CollectionType extends AbstractType
 {
@@ -46,7 +47,9 @@ class CollectionType extends AbstractType
             $options['allow_delete'],
             $options['delete_empty'],
             $resizePrototypeOptions,
-            $options['keep_as_list']
+            $options['keep_as_list'],
+            null,
+            $options['entry_name'],
         );
 
         $builder->addEventSubscriber($resizeListener);
@@ -67,19 +70,12 @@ class CollectionType extends AbstractType
 
     public function finishView(FormView $view, FormInterface $form, array $options): void
     {
-        $prefixOffset = -2;
-        // check if the entry type also defines a block prefix
-        /** @var FormInterface $entry */
-        foreach ($form as $entry) {
-            if ($entry->getConfig()->getOption('block_prefix')) {
-                --$prefixOffset;
+        foreach ($view as $name => $entryView) {
+            if (!isset($form[$name])) {
+                continue;
             }
 
-            break;
-        }
-
-        foreach ($view as $entryView) {
-            array_splice($entryView->vars['block_prefixes'], $prefixOffset, 0, 'collection_entry');
+            array_splice($entryView->vars['block_prefixes'], $form[$name]->getConfig()->getOption('block_prefix') ? -3 : -2, 0, 'collection_entry');
         }
 
         /** @var FormInterface $prototype */
@@ -108,6 +104,7 @@ class CollectionType extends AbstractType
             'prototype_name' => '__name__',
             'entry_type' => TextType::class,
             'entry_options' => [],
+            'entry_name' => null,
             'prototype_options' => [],
             'delete_empty' => false,
             'invalid_message' => 'The collection is invalid.',
@@ -116,6 +113,7 @@ class CollectionType extends AbstractType
 
         $resolver->setNormalizer('entry_options', $entryOptionsNormalizer);
 
+        $resolver->setAllowedTypes('entry_name', ['null', 'string', 'callable', PropertyPathInterface::class]);
         $resolver->setAllowedTypes('delete_empty', ['bool', 'callable']);
         $resolver->setAllowedTypes('prototype_options', 'array');
         $resolver->setAllowedTypes('keep_as_list', ['bool']);

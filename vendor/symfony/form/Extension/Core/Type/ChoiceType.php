@@ -16,6 +16,7 @@ use Symfony\Component\Form\ChoiceList\ChoiceListInterface;
 use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceAttr;
 use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceFieldName;
 use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceFilter;
+use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceHelp;
 use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceLabel;
 use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceLoader;
 use Symfony\Component\Form\ChoiceList\Factory\Cache\ChoiceTranslationParameters;
@@ -48,11 +49,18 @@ use Symfony\Component\Form\FormView;
 use Symfony\Component\OptionsResolver\Options;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\PropertyAccess\PropertyPath;
+use Symfony\Contracts\Translation\TranslatableInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Symfony\Contracts\Translation\TranslatorTrait;
 
 class ChoiceType extends AbstractType
 {
     private ChoiceListFactoryInterface $choiceListFactory;
+
+    /**
+     * @var \WeakMap<ChoiceListView, array<string, array{array<array-key, ChoiceGroupView|ChoiceView>, array<array-key, ChoiceGroupView|ChoiceView>}>>|null
+     */
+    private ?\WeakMap $sortedChoiceViews = null;
 
     public function __construct(
         ?ChoiceListFactoryInterface $choiceListFactory = null,
@@ -67,7 +75,7 @@ class ChoiceType extends AbstractType
 
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
-        $unknownValues = [];
+        $unknownValuesByForm = new \WeakMap();
         $choiceList = $this->createChoiceList($options);
         $builder->setAttribute('choice_list', $choiceList);
 
@@ -100,7 +108,7 @@ class ChoiceType extends AbstractType
         if ($options['expanded'] || $options['multiple']) {
             // Make sure that scalar, submitted values are converted to arrays
             // which can be submitted to the checkboxes/radio buttons
-            $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (PreSubmitEvent $event) use ($choiceList, $options, &$unknownValues) {
+            $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (PreSubmitEvent $event) use ($choiceList, $options, $unknownValuesByForm) {
                 $form = $event->getForm();
                 $data = $event->getData();
 
@@ -123,7 +131,7 @@ class ChoiceType extends AbstractType
                 }
 
                 // A map from submitted values to integers
-                // `null` entries are produced by MissingDataHandler for unchecked checkbox children
+                // array_flip() accepts only strings and integers, so skip null entries
                 $valueMap = array_flip(array_filter($data, static fn ($v) => null !== $v));
 
                 // Make a copy of the value map to determine whether any unknown
@@ -163,6 +171,10 @@ class ChoiceType extends AbstractType
                     throw new TransformationFailedException(\sprintf('The choices "%s" do not exist in the choice list.', implode('", "', array_keys($unknownValues))));
                 }
 
+                if ($unknownValues) {
+                    $unknownValuesByForm[$form] = $unknownValues;
+                }
+
                 $event->setData($knownValues);
             });
         }
@@ -171,11 +183,13 @@ class ChoiceType extends AbstractType
             $messageTemplate = $options['invalid_message'] ?? 'The value {{ value }} is not valid.';
             $translator = $this->translator;
 
-            $builder->addEventListener(FormEvents::POST_SUBMIT, static function (FormEvent $event) use (&$unknownValues, $messageTemplate, $translator) {
+            $builder->addEventListener(FormEvents::POST_SUBMIT, static function (FormEvent $event) use ($unknownValuesByForm, $messageTemplate, $translator) {
+                $form = $event->getForm();
+                $unknownValues = $unknownValuesByForm[$form] ?? [];
+                unset($unknownValuesByForm[$form]);
+
                 // Throw exception if unknown values were submitted
                 if ($unknownValues) {
-                    $form = $event->getForm();
-
                     $clientDataAsString = \is_scalar($form->getViewData()) ? (string) $form->getViewData() : (\is_array($form->getViewData()) ? implode('", "', array_keys($unknownValues)) : \gettype($form->getViewData()));
 
                     if ($translator) {
@@ -270,6 +284,16 @@ class ChoiceType extends AbstractType
             }
         }
 
+        if ($options['sort_choices']) {
+            // Labels are sorted once translated, which is only possible here: the translation domain may be inherited from the parent view
+            $locale = $options['choice_translation_locale'] ?? $this->translator?->getLocale() ?? \Locale::getDefault();
+            $cacheKey = json_encode([$locale, $this->translator?->getLocale(), $choiceTranslationDomain]);
+
+            $this->sortedChoiceViews ??= new \WeakMap();
+            $this->sortedChoiceViews[$choiceListView] ??= [];
+            [$view->vars['preferred_choices'], $view->vars['choices']] = $this->sortedChoiceViews[$choiceListView][$cacheKey] ??= $this->sortChoiceListView($choiceListView, $locale, $choiceTranslationDomain);
+        }
+
         if ($options['multiple'] && !$options['expanded']) {
             // Add "[]" to the name in case a select tag with multiple options is
             // displayed. Otherwise only one of the selected options is sent in the
@@ -293,6 +317,23 @@ class ChoiceType extends AbstractType
 
             foreach ($view as $childView) {
                 $childView->vars['full_name'] = $childName;
+            }
+
+            if ($options['sort_choices']) {
+                // Expanded choices are rendered from the children, which were added in the unsorted order
+                $children = $view->children;
+                $sorted = isset($children['placeholder']) ? ['placeholder' => $children['placeholder']] : [];
+
+                // Choice names are often integers, so both lists must not be merged
+                foreach ([$view->vars['preferred_choices'], $view->vars['choices']] as $choiceViews) {
+                    foreach ($this->getChoiceViewNames($choiceViews) as $name) {
+                        if (isset($children[$name])) {
+                            $sorted[$name] ??= $children[$name];
+                        }
+                    }
+                }
+
+                $view->children = $sorted + $children;
             }
         }
     }
@@ -367,11 +408,13 @@ class ChoiceType extends AbstractType
             'choice_name' => null,
             'choice_value' => null,
             'choice_attr' => null,
+            'choice_help' => null,
             'choice_translation_parameters' => [],
             'preferred_choices' => [],
             'separator' => '-------------------',
             'separator_html' => false,
             'duplicate_preferred_choices' => true,
+            'sort_choices' => false,
             'group_by' => null,
             'empty_data' => $emptyData,
             'placeholder' => $placeholderDefault,
@@ -390,6 +433,13 @@ class ChoiceType extends AbstractType
         $resolver->setNormalizer('placeholder', $placeholderNormalizer);
         $resolver->setNormalizer('choice_translation_domain', $choiceTranslationDomainNormalizer);
         $resolver->setNormalizer('choice_loader', $choiceLoaderNormalizer);
+        $resolver->setNormalizer('sort_choices', static function (Options $options, bool $sortChoices) {
+            if ($sortChoices && !\extension_loaded('intl')) {
+                throw new LogicException('The "sort_choices" option requires the "intl" PHP extension.');
+            }
+
+            return $sortChoices;
+        });
 
         $resolver->setAllowedTypes('choices', ['null', 'array', \Traversable::class]);
         $resolver->setAllowedTypes('choice_translation_domain', ['null', 'bool', 'string']);
@@ -400,15 +450,18 @@ class ChoiceType extends AbstractType
         $resolver->setAllowedTypes('choice_name', ['null', 'callable', 'string', PropertyPath::class, ChoiceFieldName::class]);
         $resolver->setAllowedTypes('choice_value', ['null', 'callable', 'string', PropertyPath::class, ChoiceValue::class]);
         $resolver->setAllowedTypes('choice_attr', ['null', 'array', 'callable', 'string', PropertyPath::class, ChoiceAttr::class]);
+        $resolver->setAllowedTypes('choice_help', ['null', 'array', 'callable', 'string', PropertyPath::class, ChoiceHelp::class]);
         $resolver->setAllowedTypes('choice_translation_parameters', ['null', 'array', 'callable', ChoiceTranslationParameters::class]);
         $resolver->setAllowedTypes('placeholder_attr', ['array']);
         $resolver->setAllowedTypes('preferred_choices', ['array', \Traversable::class, 'callable', 'string', PropertyPath::class, PreferredChoice::class]);
         $resolver->setAllowedTypes('separator', ['string']);
         $resolver->setAllowedTypes('separator_html', ['bool']);
         $resolver->setAllowedTypes('duplicate_preferred_choices', 'bool');
+        $resolver->setAllowedTypes('sort_choices', 'bool');
         $resolver->setAllowedTypes('group_by', ['null', 'callable', 'string', PropertyPath::class, GroupBy::class]);
 
         $resolver->setInfo('choice_lazy', 'Load choices on demand. When set to true, only the selected choices are loaded and rendered.');
+        $resolver->setInfo('sort_choices', 'Sort the choices by their translated label, in the alphabetical order of the locale.');
     }
 
     public function getBlockPrefix(): string
@@ -443,6 +496,8 @@ class ChoiceType extends AbstractType
             'value' => $choiceView->value,
             'label' => $choiceView->label,
             'label_html' => $options['label_html'],
+            'help' => $choiceView->help,
+            'help_html' => $options['help_html'],
             'attr' => $choiceView->attr,
             'label_translation_parameters' => $choiceView->labelTranslationParameters,
             'translation_domain' => 'placeholder' === $name ? $options['translation_domain'] : $options['choice_translation_domain'],
@@ -481,6 +536,91 @@ class ChoiceType extends AbstractType
         );
     }
 
+    /**
+     * @return array{array<array-key, ChoiceGroupView|ChoiceView>, array<array-key, ChoiceGroupView|ChoiceView>}
+     */
+    private function sortChoiceListView(ChoiceListView $choiceListView, string $locale, string|false|null $translationDomain): array
+    {
+        $collator = new \Collator($locale);
+        $collator->setAttribute(\Collator::NUMERIC_COLLATION, \Collator::ON);
+
+        return [
+            $this->sortChoiceViews($choiceListView->preferredChoices, $collator, $translationDomain),
+            $this->sortChoiceViews($choiceListView->choices, $collator, $translationDomain),
+        ];
+    }
+
+    /**
+     * @param array<array-key, ChoiceGroupView|ChoiceView> $choiceViews
+     *
+     * @return array<array-key, ChoiceGroupView|ChoiceView>
+     */
+    private function sortChoiceViews(array $choiceViews, \Collator $collator, string|false|null $translationDomain): array
+    {
+        // The empty choice acts as placeholder and stays on top
+        $sorted = [];
+        foreach ($choiceViews as $key => $choiceView) {
+            if ($choiceView instanceof ChoiceView && '' === $choiceView->value) {
+                $sorted[$key] = $choiceView;
+                unset($choiceViews[$key]);
+            }
+        }
+
+        $labels = [];
+        foreach ($choiceViews as $key => $choiceView) {
+            if ($choiceView instanceof ChoiceGroupView) {
+                // Cached views are shared between forms and must not be modified
+                $choiceViews[$key] = new ChoiceGroupView($choiceView->label, $this->sortChoiceViews($choiceView->choices, $collator, $translationDomain));
+                $labels[$key] = $this->translateLabel($choiceView->label, [], $translationDomain);
+            } else {
+                $labels[$key] = $this->translateLabel($choiceView->label, $choiceView->labelTranslationParameters, $translationDomain);
+            }
+        }
+
+        $collator->asort($labels);
+
+        foreach ($labels as $key => $label) {
+            $sorted[$key] = $choiceViews[$key];
+        }
+
+        return $sorted;
+    }
+
+    /**
+     * @param array<array-key, ChoiceGroupView|ChoiceView> $choiceViews
+     *
+     * @return iterable<array-key>
+     */
+    private function getChoiceViewNames(array $choiceViews): iterable
+    {
+        foreach ($choiceViews as $name => $choiceView) {
+            if ($choiceView instanceof ChoiceGroupView) {
+                yield from $this->getChoiceViewNames($choiceView->choices);
+            } else {
+                yield $name;
+            }
+        }
+    }
+
+    private function translateLabel(string|TranslatableInterface|false $label, array $parameters, string|false|null $translationDomain): string
+    {
+        if (false === $label) {
+            return '';
+        }
+
+        if ($label instanceof TranslatableInterface) {
+            return $label->trans($this->translator ?? new class implements TranslatorInterface {
+                use TranslatorTrait;
+            });
+        }
+
+        if (!$this->translator || false === $translationDomain) {
+            return $label;
+        }
+
+        return $this->translator->trans($label, $parameters, $translationDomain);
+    }
+
     private function createChoiceListView(ChoiceListInterface $choiceList, array $options): ChoiceListView
     {
         return $this->choiceListFactory->createView(
@@ -492,6 +632,7 @@ class ChoiceType extends AbstractType
             $options['choice_attr'],
             $options['choice_translation_parameters'],
             $options['duplicate_preferred_choices'],
+            $options['choice_help'],
         );
     }
 }

@@ -242,6 +242,8 @@ final class ActionFactory
         $adminContext = $this->adminContextProvider->getContext();
         $translationDomain = $adminContext->getI18n()->getTranslationDomain();
         $defaultTranslationParameters = $adminContext->getI18n()->getTranslationParameters();
+        // confirmation messages are stored in HTML attributes (escaped by Twig) and displayed as text
+        $plainTextTranslationParameters = $adminContext->getI18n()->getPlainTextTranslationParameters();
 
         $actionDto->setHtmlAttribute('data-action-name', $actionDto->getName());
 
@@ -263,7 +265,8 @@ final class ActionFactory
 
         if (Action::DELETE === $actionDto->getName()) {
             $actionDto->addHtmlAttributes([
-                'formaction' => $this->adminUrlGenerator->setController($adminContext->getCrud()->getControllerFqcn())->setAction(Action::DELETE)->setEntityId($entityDto->getPrimaryKeyValue())->generateUrl(),
+                // keep only the state of the listing, which the redirect after deleting uses
+                'formaction' => $this->adminUrlGenerator->unsetAllExcept(EA::FILTERS, EA::PAGE, EA::QUERY, EA::SORT)->setController($adminContext->getCrud()->getControllerFqcn())->setAction(Action::DELETE)->setEntityId($entityDto->getPrimaryKeyValue())->generateUrl(),
             ]);
         }
 
@@ -284,7 +287,7 @@ final class ActionFactory
                     'data-action-confirmation-message',
                     $confirmationMessage instanceof TranslatableInterface
                         ? $confirmationMessage
-                        : t($confirmationMessage, $defaultTranslationParameters, $translationDomain)
+                        : t($confirmationMessage, $plainTextTranslationParameters, $translationDomain)
                 );
             }
 
@@ -295,7 +298,7 @@ final class ActionFactory
                     'data-action-confirmation-button',
                     $buttonLabel instanceof TranslatableInterface
                         ? $buttonLabel
-                        : t($buttonLabel, $defaultTranslationParameters, $translationDomain)
+                        : t($buttonLabel, $plainTextTranslationParameters, $translationDomain)
                 );
             }
 
@@ -304,7 +307,7 @@ final class ActionFactory
                 $entityLabel = $adminContext->getCrud()->getEntityLabelInSingular();
                 $actionDto->setHtmlAttribute(
                     'data-action-entity-name',
-                    \is_string($entityLabel) ? t($entityLabel, $defaultTranslationParameters, $translationDomain) : $entityLabel
+                    \is_string($entityLabel) ? t($entityLabel, $plainTextTranslationParameters, $translationDomain) : $entityLabel
                 );
                 $actionDto->setHtmlAttribute('data-action-entity-id', $entityDto->getPrimaryKeyValueAsString());
             }
@@ -332,7 +335,7 @@ final class ActionFactory
                 if (true !== $confirmationConfig) {
                     $batchActionAttributes['data-batch-action-confirm-message'] = $confirmationConfig instanceof TranslatableInterface
                         ? $confirmationConfig
-                        : t($confirmationConfig, $defaultTranslationParameters, $translationDomain);
+                        : t($confirmationConfig, $plainTextTranslationParameters, $translationDomain);
                 }
             }
 
@@ -384,7 +387,8 @@ final class ActionFactory
         $entityInstance = $entityDto?->getInstance();
 
         if (null !== $url = $actionDto->getUrl()) {
-            if (\is_callable($url)) {
+            // strings are always literal URLs, even if they match the name of a PHP function (e.g. 'reset')
+            if (!\is_string($url) && \is_callable($url)) {
                 return null !== $entityDto ? $url($entityInstance) : $url();
             }
 

@@ -12,6 +12,7 @@
 namespace Symfony\Component\RateLimiter\Policy;
 
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\RateLimiter\Exception\InvalidIntervalException;
 use Symfony\Component\RateLimiter\Exception\MaxWaitDurationExceededException;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimit;
@@ -43,10 +44,17 @@ final class SlidingWindowLimiter implements LimiterInterface
         StorageInterface $storage,
         ?LockInterface $lock = null,
     ) {
+        if ($limit < 1) {
+            throw new \InvalidArgumentException(\sprintf('Cannot set the limit of "%s" to 0, as that would never accept any hit.', __CLASS__));
+        }
+
         $this->storage = $storage;
         $this->lock = $lock;
         $this->id = $id;
         $this->interval = TimeUtil::dateIntervalToSeconds($interval);
+        if ($this->interval < 1) {
+            throw new InvalidIntervalException(\sprintf('The interval must be positive integer, "%d" given.', $this->interval));
+        }
     }
 
     public function reserve(int $tokens = 1, ?float $maxTime = null): Reservation
@@ -61,7 +69,12 @@ final class SlidingWindowLimiter implements LimiterInterface
             $window = $this->storage->fetch($this->id);
             if (!$window instanceof SlidingWindow) {
                 $window = new SlidingWindow($this->id, $this->interval);
-            } elseif ($window->isExpired()) {
+            }
+
+            // before the expiry check, so that the next window gets the size too
+            $window->configure($this->limit);
+
+            if ($window->isExpired()) {
                 $window = SlidingWindow::createFromPreviousWindow($window, $this->interval);
             }
 
@@ -70,9 +83,9 @@ final class SlidingWindowLimiter implements LimiterInterface
             $availableTokens = $this->getAvailableTokens($hitCount);
             if (0 === $tokens) {
                 $resetDuration = $window->calculateTimeForTokens($this->limit, 1);
-                $resetTime = \DateTimeImmutable::createFromFormat('U', $availableTokens > 0 ? floor($now) : ceil($now + $resetDuration));
+                $resetTime = \DateTimeImmutable::createFromTimestamp($availableTokens > 0 ? floor($now) : ceil($now + $resetDuration));
 
-                return new Reservation($now, new RateLimit($availableTokens, $resetTime, true, $this->limit));
+                return new Reservation($now, new RateLimit($availableTokens, $resetTime, true, $this->limit, $this->resetAt($window, $now)));
             }
             if ($availableTokens >= $tokens) {
                 $window->add($tokens);
@@ -82,19 +95,19 @@ final class SlidingWindowLimiter implements LimiterInterface
                     $retryAfter += $window->calculateTimeForTokens($this->limit, 1);
                 }
 
-                $reservation = new Reservation($now, new RateLimit($this->getAvailableTokens($window->getHitCount()), \DateTimeImmutable::createFromFormat('U', $availableTokens === $tokens ? ceil($retryAfter) : floor($retryAfter)), true, $this->limit));
+                $reservation = new Reservation($now, new RateLimit($this->getAvailableTokens($window->getHitCount()), \DateTimeImmutable::createFromTimestamp($availableTokens === $tokens ? ceil($retryAfter) : floor($retryAfter)), true, $this->limit, $this->resetAt($window, $now)));
             } else {
                 $waitDuration = $window->calculateTimeForTokens($this->limit, $tokens);
 
                 // the tokens are not available yet, even when the computed wait is 0 at the end of a window
                 if (null !== $maxTime && (0.0 === $maxTime || $waitDuration > $maxTime)) {
                     // process needs to wait longer than set interval
-                    throw new MaxWaitDurationExceededException(\sprintf('The rate limiter wait time ("%d" seconds) is longer than the provided maximum time ("%d" seconds).', $waitDuration, $maxTime), new RateLimit($this->getAvailableTokens($window->getHitCount()), \DateTimeImmutable::createFromFormat('U', ceil($now + $waitDuration)), false, $this->limit));
+                    throw new MaxWaitDurationExceededException(\sprintf('The rate limiter wait time ("%d" seconds) is longer than the provided maximum time ("%d" seconds).', $waitDuration, $maxTime), new RateLimit($this->getAvailableTokens($window->getHitCount()), \DateTimeImmutable::createFromTimestamp(ceil($now + $waitDuration)), false, $this->limit, $this->resetAt($window, $now)));
                 }
 
                 $window->add($tokens);
 
-                $reservation = new Reservation($now + $waitDuration, new RateLimit($this->getAvailableTokens($window->getHitCount()), \DateTimeImmutable::createFromFormat('U', ceil($now + $waitDuration)), false, $this->limit));
+                $reservation = new Reservation($now + $waitDuration, new RateLimit($this->getAvailableTokens($window->getHitCount()), \DateTimeImmutable::createFromTimestamp(ceil($now + $waitDuration)), false, $this->limit, $this->resetAt($window, $now)));
             }
 
             if (0 !== $tokens) {
@@ -119,5 +132,15 @@ final class SlidingWindowLimiter implements LimiterInterface
     private function getAvailableTokens(int $hitCount): int
     {
         return $this->limit - $hitCount;
+    }
+
+    private function resetAt(SlidingWindow $window, float $now): \DateTimeImmutable
+    {
+        if (!$window->getHitCount()) {
+            return \DateTimeImmutable::createFromTimestamp((int) $now);
+        }
+
+        // the decay crosses below one hit strictly after that instant
+        return \DateTimeImmutable::createFromTimestamp((int) max($now, $window->getFullCapacityTime()) + 1);
     }
 }

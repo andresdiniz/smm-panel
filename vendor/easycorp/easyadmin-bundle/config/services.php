@@ -193,6 +193,8 @@ return static function (ContainerConfigurator $container) {
             ->arg(8, service(AdminControllerRegistry::class))
             ->arg(9, new Reference('security.access_map', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->arg(10, new Reference('security.authorization_checker', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->arg(11, new Reference('security.access.decision_manager', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->arg(12, new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->tag('kernel.event_subscriber')
 
         ->set(ControllerFactory::class)
@@ -282,6 +284,7 @@ return static function (ContainerConfigurator $container) {
             ->arg(2, service(EntityFactory::class))
             ->arg(3, service(FormFactory::class))
             ->arg(4, service('event_dispatcher'))
+            ->arg(5, service(AuthorizationChecker::class))
 
         ->set(EntityFactory::class)
             ->arg(0, service(AuthorizationChecker::class))
@@ -393,6 +396,7 @@ return static function (ContainerConfigurator $container) {
             ->arg(2, service('request_stack'))
             ->arg(3, service(ControllerFactory::class))
             ->arg(4, new Reference(FieldFactory::class))
+            ->arg(5, service(AuthorizationChecker::class))
 
         ->set(AvatarConfigurator::class)
 
@@ -455,6 +459,7 @@ return static function (ContainerConfigurator $container) {
             ->arg(2, service(ControllerFactory::class))
             ->arg(3, service(AdminContextProvider::class))
             ->arg(4, new Reference(FieldFactory::class))
+            ->arg(5, service(AuthorizationChecker::class))
 
         ->set(SlugConfigurator::class)
 

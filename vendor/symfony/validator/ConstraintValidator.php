@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Validator;
 
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 /**
@@ -35,6 +36,8 @@ abstract class ConstraintValidator implements ConstraintValidatorInterface
      * @var array<class-string<self>, bool>
      */
     private static array $initializeOverrideCache = [];
+    private static ?\IntlDateFormatter $dateFormatter = null;
+    private static ?string $dateFormatterLocale = null;
 
     protected ExecutionContextInterface $context;
 
@@ -103,9 +106,12 @@ abstract class ConstraintValidator implements ConstraintValidatorInterface
     {
         if (($format & self::PRETTY_DATE) && $value instanceof \DateTimeInterface) {
             if (class_exists(\IntlDateFormatter::class)) {
-                $formatter = new \IntlDateFormatter(\Locale::getDefault(), \IntlDateFormatter::MEDIUM, \IntlDateFormatter::SHORT, 'UTC');
+                if (self::$dateFormatterLocale !== $locale = \Locale::getDefault()) {
+                    self::$dateFormatter = new \IntlDateFormatter($locale, \IntlDateFormatter::MEDIUM, \IntlDateFormatter::SHORT, 'UTC');
+                    self::$dateFormatterLocale = $locale;
+                }
 
-                return $formatter->format(new \DateTimeImmutable(
+                return self::$dateFormatter->format(new \DateTimeImmutable(
                     ($value->format('y') > 0 ? '+' : '').$value->format('Y-m-d H:i:s.u'),
                     new \DateTimeZone('UTC')
                 ));
@@ -120,7 +126,8 @@ abstract class ConstraintValidator implements ConstraintValidatorInterface
 
         if (\is_object($value)) {
             if (($format & self::OBJECT_TO_STRING) && $value instanceof \Stringable) {
-                return $value->__toString();
+                // show the client name of an uploaded file, not the path of its temporary file
+                return $value instanceof UploadedFile ? $value->getClientOriginalName() : $value->__toString();
             }
 
             return 'object';

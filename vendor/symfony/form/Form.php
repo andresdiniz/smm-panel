@@ -444,6 +444,8 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
             $this->setData($this->config->getData());
         }
 
+        $arrayNotAllowed = false;
+
         // Treat false as NULL to support binding false to checkboxes.
         // Don't convert NULL to a string here in order to determine later
         // whether an empty value has been submitted or whether no value has
@@ -459,8 +461,14 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
                 $this->transformationFailure = new TransformationFailedException('Submitted data was expected to be text or number, file upload given.');
             }
         } elseif (\is_array($submittedData) && !$this->config->getCompound() && !$this->config->getOption('multiple', false)) {
-            $submittedData = null;
-            $this->transformationFailure = new TransformationFailedException('Submitted data was expected to be text or number, array given.');
+            if ($this->config->getOption('allow_array_submission', false)) {
+                // The failure is reported after PRE_SUBMIT so that listeners
+                // get a chance to turn the array into data the form accepts.
+                $arrayNotAllowed = true;
+            } else {
+                $submittedData = null;
+                $this->transformationFailure = new TransformationFailedException('Submitted data was expected to be text or number, array given.');
+            }
         }
 
         $dispatcher = $this->config->getEventDispatcher();
@@ -481,6 +489,20 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
                 $submittedData = $event->getData();
             }
 
+            if ($arrayNotAllowed && \is_array($submittedData)) {
+                if (!$this->config->getRequestHandler()->isFileUpload($submittedData)) {
+                    $submittedData = null;
+
+                    throw new TransformationFailedException('Submitted data was expected to be text or number, array given.');
+                }
+
+                if (!$this->config->getOption('allow_file_upload')) {
+                    $submittedData = null;
+
+                    throw new TransformationFailedException('Submitted data was expected to be text or number, file upload given.');
+                }
+            }
+
             // Check whether the form is compound.
             // This check is preferable over checking the number of children,
             // since forms without children may also be compound.
@@ -494,7 +516,15 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
                     $isSubmitted = \array_key_exists($name, $submittedData);
 
                     if ($isSubmitted || $clearMissing) {
-                        $child->submit($isSubmitted ? $submittedData[$name] : null, $clearMissing);
+                        if ($isSubmitted) {
+                            $childData = $submittedData[$name];
+                        } else {
+                            // Browsers omit unchecked checkboxes: submit their first false value instead
+                            $falseValues = $child->getConfig()->getOption('false_values');
+                            $childData = \is_array($falseValues) ? $falseValues[0] ?? null : null;
+                        }
+
+                        $child->submit($childData, $clearMissing);
                         unset($submittedData[$name]);
 
                         if (null !== $this->clickedButton) {
@@ -651,7 +681,7 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
             return true;
         }
 
-        return 0 === \count($this->getErrors(true));
+        return self::class === static::class ? !$this->hasErrors() : 0 === \count($this->getErrors(true));
     }
 
     /**
@@ -793,6 +823,25 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
         return $this;
     }
 
+    /**
+     * Adds back a submitted child that was removed from this form, under another name and property path.
+     *
+     * @internal
+     */
+    public function addRenamed(self $child, string $name, PropertyPathInterface $propertyPath): static
+    {
+        if ($this->submitted) {
+            throw new AlreadySubmittedException('You cannot add children to a submitted form.');
+        }
+
+        $child->name = $name;
+        $child->propertyPath = $propertyPath;
+        $child->parent = $this;
+        $this->children[$name] = $child;
+
+        return $this;
+    }
+
     public function has(string $name): bool
     {
         return isset($this->children[$name]);
@@ -900,6 +949,25 @@ class Form implements \IteratorAggregate, FormInterface, ClearableErrorsInterfac
         $type->finishView($view, $this, $options);
 
         return $view;
+    }
+
+    private function hasErrors(): bool
+    {
+        if ($this->errors) {
+            return true;
+        }
+
+        foreach ($this->children as $child) {
+            if (self::class === $child::class) {
+                if ((!$child->submitted || !$child->isDisabled()) && $child->hasErrors()) {
+                    return true;
+                }
+            } elseif ((!$child->isSubmitted() || !$child->isValid()) && 0 !== \count($child->getErrors(true))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

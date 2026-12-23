@@ -21,11 +21,14 @@ use Symfony\Component\Security\Http\Authenticator\JsonLoginAuthenticator;
 use Symfony\Component\Security\Http\Authenticator\RemoteUserAuthenticator;
 use Symfony\Component\Security\Http\Authenticator\X509Authenticator;
 use Symfony\Component\Security\Http\Event\CheckPassportEvent;
+use Symfony\Component\Security\Http\EventListener\AuthenticationProofsListener;
 use Symfony\Component\Security\Http\EventListener\CheckCredentialsListener;
 use Symfony\Component\Security\Http\EventListener\LoginThrottlingListener;
 use Symfony\Component\Security\Http\EventListener\PasswordMigratingListener;
+use Symfony\Component\Security\Http\EventListener\RefreshedUserCheckerListener;
 use Symfony\Component\Security\Http\EventListener\SessionStrategyListener;
 use Symfony\Component\Security\Http\EventListener\UserCheckerListener;
+use Symfony\Component\Security\Http\EventListener\UserNotFoundPasswordCheckListener;
 use Symfony\Component\Security\Http\EventListener\UserProviderListener;
 use Symfony\Component\Security\Http\Firewall\AuthenticatorManagerListener;
 
@@ -92,6 +95,28 @@ return static function (ContainerConfigurator $container) {
             ->abstract()
             ->args([
                 abstract_arg('user checker'),
+                null,
+                false,
+            ])
+
+        ->set('security.listener.user_not_found_password_check', UserNotFoundPasswordCheckListener::class)
+            ->abstract()
+            ->args([
+                service('security.password_hasher_factory'),
+                abstract_arg('user class'),
+                false,
+            ])
+
+        ->set('security.listener.user_checker_on_refresh', RefreshedUserCheckerListener::class)
+            ->abstract()
+            ->args([
+                abstract_arg('user checker'),
+            ])
+
+        ->set('security.listener.authentication_proofs', AuthenticationProofsListener::class)
+            ->abstract()
+            ->args([
+                service('clock')->nullOnInvalid(),
             ])
 
         ->set('security.listener.session', SessionStrategyListener::class)
@@ -105,6 +130,8 @@ return static function (ContainerConfigurator $container) {
             ->args([
                 service('request_stack'),
                 abstract_arg('request rate limiter'),
+                null, // request rate limiter id
+                true,
             ])
 
         // Authenticators

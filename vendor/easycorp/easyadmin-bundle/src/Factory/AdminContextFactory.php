@@ -3,6 +3,7 @@
 namespace EasyCorp\Bundle\EasyAdminBundle\Factory;
 
 use EasyCorp\Bundle\EasyAdminBundle\Cache\CacheWarmer;
+use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Option\EA;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Option\TextDirection;
@@ -210,13 +211,24 @@ final class AdminContextFactory
         $translationDomain = $dashboardDto->getTranslationDomain();
 
         $translationParameters = [];
+        $plainTextTranslationParameters = null;
         if (null !== $crudDto) {
+            // the entity ID comes from the loaded entity instead of the request because the
+            // database can find an entity with an ID that is not the canonical one (e.g. '1<b>')
+            $entityId = null === $entityDto?->getInstance() ? null : $entityDto->getPrimaryKeyValueAsString();
+            $entityValueParameters = [
+                '%entity_as_string%' => null === $entityDto ? '' : (string) $entityDto,
+                '%entity_id%' => $entityId,
+                '%entity_short_id%' => null === $entityId ? null : u($entityId)->truncate(7)->toString(),
+            ];
+
             $translationParameters['%entity_name%'] = basename(str_replace('\\', '/', $crudDto->getEntityFqcn()));
-            $translationParameters['%entity_as_string%'] = null === $entityDto ? '' : (string) $entityDto;
-            // when using pretty URLs, the entity ID is passed as a request attribute (it's part of the route path);
-            // in legacy URLs, the entity ID is passed as a regular query parameter
-            $translationParameters['%entity_id%'] = $entityId = $request->attributes->get(EA::ENTITY_ID) ?? $request->query->get(EA::ENTITY_ID);
-            $translationParameters['%entity_short_id%'] = null === $entityId ? null : u($entityId)->truncate(7)->toString();
+            // page titles and labels are rendered as HTML, so the values that come from the entity
+            // must be escaped (even if the developer escaped them inside a title closure, because the
+            // entity data can contain the placeholders themselves)
+            foreach ($entityValueParameters as $name => $value) {
+                $translationParameters[$name] = null === $value ? null : htmlspecialchars($value, \ENT_QUOTES | \ENT_SUBSTITUTE, 'UTF-8');
+            }
 
             $entityInstance = null === $entityDto ? null : $entityDto->getInstance();
             $pageName = $crudDto->getCurrentPage();
@@ -244,9 +256,11 @@ final class AdminContextFactory
 
             $translationParameters['%entity_label_singular%'] = $singularLabel;
             $translationParameters['%entity_label_plural%'] = $pluralLabel;
+
+            $plainTextTranslationParameters = array_merge($translationParameters, $entityValueParameters);
         }
 
-        return new I18nDto($locale, $textDirection, $translationDomain, $translationParameters);
+        return new I18nDto($locale, $textDirection, $translationDomain, $translationParameters, $plainTextTranslationParameters);
     }
 
     public function getSearchDto(Request $request, ?CrudDto $crudDto): ?SearchDto
@@ -284,10 +298,22 @@ final class AdminContextFactory
             return null;
         }
 
-        // when using pretty URLs, the entity ID is passed as a request attribute (it's part of the route path);
-        // in legacy URLs, the entity ID is passed as a regular query parameter
-        $entityId = $request->attributes->get(EA::ENTITY_ID) ?? $request->query->get(EA::ENTITY_ID);
+        $entityId = $this->getEntityId($request, $crudDto);
 
         return $this->entityFactory->create($crudDto->getEntityFqcn(), $entityId, $crudDto->getEntityPermission());
+    }
+
+    private function getEntityId(Request $request, CrudDto $crudDto): mixed
+    {
+        // the 'new' action has no entity, so any ID comes from the query string (e.g. the 'save and
+        // add another' redirection of the edit page adds it); the entity permission must be voted
+        // with a null subject here, not with an existing entity
+        if (Action::NEW === $crudDto->getCurrentAction()) {
+            return null;
+        }
+
+        // when using pretty URLs, the entity ID is passed as a request attribute (it's part of the route path);
+        // in legacy URLs, the entity ID is passed as a regular query parameter
+        return $request->attributes->get(EA::ENTITY_ID) ?? $request->query->get(EA::ENTITY_ID);
     }
 }

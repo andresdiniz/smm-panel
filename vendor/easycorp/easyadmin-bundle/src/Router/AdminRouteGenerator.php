@@ -144,6 +144,57 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
     }
 
     /**
+     * Applies to the legacy query string parameters (?crudControllerFqcn=...&crudAction=...) the same
+     * dashboard restrictions applied when generating the routes of the CRUD controllers. The actions
+     * without their own route (e.g. custom actions without the #[AdminRoute] attribute) use the
+     * restrictions of their CRUD controller.
+     *
+     * @internal
+     *
+     * @param class-string<DashboardControllerInterface> $dashboardFqcn
+     * @param class-string<CrudControllerInterface>      $crudControllerFqcn
+     */
+    public function isCrudActionAllowedInDashboard(string $dashboardFqcn, string $crudControllerFqcn, string $actionName): bool
+    {
+        if (!method_exists($crudControllerFqcn, $actionName)) {
+            return false;
+        }
+
+        // class and method names are case-insensitive in PHP, but the restrictions use their declared names
+        $dashboardFqcn = (new \ReflectionClass($dashboardFqcn))->getName();
+        $crudControllerFqcn = (new \ReflectionClass($crudControllerFqcn))->getName();
+        $actionName = (new \ReflectionMethod($crudControllerFqcn, $actionName))->getName();
+
+        [$allowedCrudControllers, $deniedCrudControllers] = $this->getAllowedAndDeniedControllers($dashboardFqcn);
+        if (null !== $allowedCrudControllers && !\in_array($crudControllerFqcn, $allowedCrudControllers, true)) {
+            return false;
+        }
+
+        if (null !== $deniedCrudControllers && \in_array($crudControllerFqcn, $deniedCrudControllers, true)) {
+            return false;
+        }
+
+        $crudControllerRouteConfig = $this->getCrudControllerRouteConfig($crudControllerFqcn);
+        $actionRouteConfigs = array_filter(
+            $this->getCustomActionsConfig($crudControllerFqcn),
+            static fn (array $actionRouteConfig): bool => $actionName === $actionRouteConfig['actionName'],
+        );
+
+        if ([] === $actionRouteConfigs) {
+            return $this->isRouteAllowedInDashboard($dashboardFqcn, $crudControllerRouteConfig['allowedDashboards'], $crudControllerRouteConfig['deniedDashboards']);
+        }
+
+        foreach ($actionRouteConfigs as $actionRouteConfig) {
+            [$allowedDashboards, $deniedDashboards] = $this->getCrudActionDashboardRestrictions($actionRouteConfig, $crudControllerRouteConfig);
+            if ($this->isRouteAllowedInDashboard($dashboardFqcn, $allowedDashboards, $deniedDashboards)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @return array<string, Route>
      */
     private function generateAdminRoutes(): array
@@ -152,6 +203,8 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
         $adminRoutes = [];
         /** @var array<string> $addedRouteNames Temporary cache that stores the route names to ensure that we don't add duplicated admin routes */
         $addedRouteNames = [];
+        /** @var array<class-string, Route> $dashboardRoutes Only the dashboards that define their route with the #[AdminDashboard] attribute */
+        $dashboardRoutes = [];
 
         // create the routes for the CRUD controllers and actions
         foreach ($this->dashboardControllers as $dashboardController) {
@@ -164,6 +217,7 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
             if (null !== $adminRouteData = $this->createDashboardRoute($dashboardFqcn)) {
                 $adminRoutes[$adminRouteData['routeName']] = $adminRouteData['route'];
                 $addedRouteNames[] = $adminRouteData['routeName'];
+                $dashboardRoutes[$dashboardFqcn] = $adminRouteData['route'];
             }
 
             // then, create the routes of the CRUD controllers associated with the dashboard
@@ -217,6 +271,12 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
 
                 foreach (array_keys($actionsRouteConfig) as $actionName) {
                     $actionRouteConfig = $actionsRouteConfig[$actionName];
+
+                    [$allowedDashboards, $deniedDashboards] = $this->getCrudActionDashboardRestrictions($actionRouteConfig, $crudControllerRouteConfig);
+                    if (!$this->isRouteAllowedInDashboard($dashboardFqcn, $allowedDashboards, $deniedDashboards)) {
+                        continue;
+                    }
+
                     $actionNameSnakeCase = strtolower(preg_replace('/[A-Z]/', '_$0', $actionRouteConfig['actionName']));
                     $actionNameSlug = strtolower(preg_replace('/[A-Z]/', '-$0', $actionRouteConfig['actionName']));
 
@@ -236,6 +296,7 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
                     ];
 
                     $adminRoute = new Route($adminRoutePath, defaults: $defaults, methods: $actionRouteConfig['methods']);
+                    $this->applyDashboardRouteRestrictions($adminRoute, $dashboardRoutes[$dashboardFqcn] ?? null);
                     $adminRoutes[$adminRouteName] = $adminRoute;
                     $addedRouteNames[] = $adminRouteName;
                 }
@@ -288,16 +349,8 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
                         // create route for the entire controller
                         foreach ($this->dashboardControllers as $dashboardController) {
                             $dashboardFqcn = $dashboardController::class;
-                            $allowedDashboards = $currentClassAdminRoute->allowedDashboards;
-                            $deniedDashboards = $currentClassAdminRoute->deniedDashboards;
 
-                            // skip if not in allowed dashboards (when restrictions are set)
-                            if (\is_array($allowedDashboards) && !\in_array($dashboardFqcn, $allowedDashboards, true)) {
-                                continue;
-                            }
-
-                            // skip if in denied dashboards (when restrictions are set)
-                            if (\is_array($deniedDashboards) && \in_array($dashboardFqcn, $deniedDashboards, true)) {
+                            if (!$this->isRouteAllowedInDashboard($dashboardFqcn, $currentClassAdminRoute->allowedDashboards, $currentClassAdminRoute->deniedDashboards)) {
                                 continue;
                             }
 
@@ -311,6 +364,7 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
                             }
 
                             $adminRoute = $this->createRouteForAdminAttribute($currentClassAdminRoute, $adminRoutePath, $dashboardFqcn, $controllerFqcn, '__invoke');
+                            $this->applyDashboardRouteRestrictions($adminRoute, $dashboardRoutes[$dashboardFqcn] ?? null);
 
                             $adminRoutes[$adminRouteName] = $adminRoute;
                             $addedRouteNames[] = $adminRouteName;
@@ -351,13 +405,7 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
                             ? $methodAdminRoute->deniedDashboards
                             : $classAdminRoute?->deniedDashboards;
 
-                        // skip if not in allowed dashboards (when restrictions are set)
-                        if (\is_array($allowedDashboards) && !\in_array($dashboardFqcn, $allowedDashboards, true)) {
-                            continue;
-                        }
-
-                        // skip if in denied dashboards (when restrictions are set)
-                        if (\is_array($deniedDashboards) && \in_array($dashboardFqcn, $deniedDashboards, true)) {
+                        if (!$this->isRouteAllowedInDashboard($dashboardFqcn, $allowedDashboards, $deniedDashboards)) {
                             continue;
                         }
 
@@ -409,6 +457,7 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
                         );
 
                         $adminRoute = $this->createRouteForAdminAttribute($mergedAdminRoute, $adminRoutePath, $dashboardFqcn, $controllerFqcn, $method->name);
+                        $this->applyDashboardRouteRestrictions($adminRoute, $dashboardRoutes[$dashboardFqcn] ?? null);
 
                         $adminRoutes[$adminRouteName] = $adminRoute;
                         $addedRouteNames[] = $adminRouteName;
@@ -467,6 +516,86 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
         }
 
         return $route;
+    }
+
+    /**
+     * All the routes of a dashboard start with the path of the dashboard route, so they must match only
+     * the requests matched by that route. Otherwise, they would match URLs (e.g. other hosts or other
+     * values of a placeholder of the dashboard path) that a security rule written like the dashboard
+     * route doesn't cover. The requirements, host and schemes of the route itself win over the ones
+     * of the dashboard because they are more specific, but the conditions are combined, so a route
+     * condition never removes the dashboard condition. The HTTP methods are not inherited because each
+     * route defines its own (and other defaults don't restrict which requests are matched).
+     *
+     * The dashboards that define their route with the Symfony #[Route] attribute have no dashboard
+     * route here ($dashboardRoute is null), so nothing is applied to their routes.
+     */
+    private function applyDashboardRouteRestrictions(Route $route, ?Route $dashboardRoute): void
+    {
+        if (null === $dashboardRoute) {
+            return;
+        }
+
+        $route->setRequirements(array_merge($dashboardRoute->getRequirements(), $route->getRequirements()));
+
+        if ('' === $route->getHost() && '' !== $dashboardRoute->getHost()) {
+            $route->setHost($dashboardRoute->getHost());
+
+            // without the defaults of the host placeholders, the URLs of the route couldn't be generated
+            foreach ($dashboardRoute->compile()->getHostVariables() as $hostVariable) {
+                if ($dashboardRoute->hasDefault($hostVariable) && !$route->hasDefault($hostVariable)) {
+                    $route->setDefault($hostVariable, $dashboardRoute->getDefault($hostVariable));
+                }
+            }
+        }
+
+        if ([] === $route->getSchemes()) {
+            $route->setSchemes($dashboardRoute->getSchemes());
+        }
+
+        if ('' !== $dashboardCondition = $dashboardRoute->getCondition()) {
+            $route->setCondition('' === $route->getCondition() ? $dashboardCondition : sprintf('(%s) and (%s)', $dashboardCondition, $route->getCondition()));
+        }
+
+        // the requirements inherited from the dashboard might need this option to compile
+        if ($dashboardRoute->hasOption('utf8') && !$route->hasOption('utf8')) {
+            $route->setOption('utf8', $dashboardRoute->getOption('utf8'));
+        }
+    }
+
+    /**
+     * Each option of the action overrides the one of the class unless it's 'false' (the same inheritance
+     * used in the other controllers); built-in actions without their own #[AdminRoute] attribute always
+     * use the options of the class.
+     *
+     * @param array{allowedDashboards?: class-string[]|false|null, deniedDashboards?: class-string[]|false|null} $actionRouteConfig
+     * @param array{allowedDashboards: class-string[]|false|null, deniedDashboards: class-string[]|false|null}   $crudControllerRouteConfig
+     *
+     * @return array{0: class-string[]|false|null, 1: class-string[]|false|null}
+     */
+    private function getCrudActionDashboardRestrictions(array $actionRouteConfig, array $crudControllerRouteConfig): array
+    {
+        $allowedDashboards = \array_key_exists('allowedDashboards', $actionRouteConfig) && false !== $actionRouteConfig['allowedDashboards']
+            ? $actionRouteConfig['allowedDashboards']
+            : $crudControllerRouteConfig['allowedDashboards'];
+        $deniedDashboards = \array_key_exists('deniedDashboards', $actionRouteConfig) && false !== $actionRouteConfig['deniedDashboards']
+            ? $actionRouteConfig['deniedDashboards']
+            : $crudControllerRouteConfig['deniedDashboards'];
+
+        return [$allowedDashboards, $deniedDashboards];
+    }
+
+    /**
+     * @param class-string[]|false|null $allowedDashboards false and null mean that all dashboards are allowed
+     * @param class-string[]|false|null $deniedDashboards  false and null mean that no dashboard is denied
+     */
+    private function isRouteAllowedInDashboard(string $dashboardFqcn, array|false|null $allowedDashboards, array|false|null $deniedDashboards): bool
+    {
+        if (\is_array($allowedDashboards) && !\in_array($dashboardFqcn, $allowedDashboards, true)) {
+            return false;
+        }
+
+        return !\is_array($deniedDashboards) || !\in_array($dashboardFqcn, $deniedDashboards, true);
     }
 
     /**
@@ -598,11 +727,11 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
     /**
      * @param class-string<CrudControllerInterface> $crudControllerFqcn
      *
-     * @return array{routeName: string, routePath: string}
+     * @return array{routeName: string, routePath: string, allowedDashboards: class-string[]|false|null, deniedDashboards: class-string[]|false|null}
      */
     private function getCrudControllerRouteConfig(string $crudControllerFqcn): array
     {
-        $crudControllerConfig = [];
+        $crudControllerConfig = ['allowedDashboards' => false, 'deniedDashboards' => false];
 
         $reflectionClass = new \ReflectionClass($crudControllerFqcn);
 
@@ -611,6 +740,8 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
         if ([] !== $adminRouteAttributes) {
             /** @var AdminRoute $adminRouteInstance */
             $adminRouteInstance = $adminRouteAttributes[0]->newInstance();
+            $crudControllerConfig['allowedDashboards'] = $adminRouteInstance->allowedDashboards;
+            $crudControllerConfig['deniedDashboards'] = $adminRouteInstance->deniedDashboards;
 
             if (null !== $adminRouteInstance->path) {
                 $crudControllerConfig['routePath'] = trim($adminRouteInstance->path, '/');
@@ -672,7 +803,7 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
     /**
      * @param class-string<CrudControllerInterface> $crudControllerFqcn
      *
-     * @return array<string, array{routeName?: string, routePath?: string, methods?: array<string>}>
+     * @return array<string, array{actionName: string, routeName?: string|null, routePath?: string|null, methods?: array<string>, allowedDashboards?: class-string[]|false|null, deniedDashboards?: class-string[]|false|null}>
      */
     private function getCustomActionsConfig(string $crudControllerFqcn): array
     {
@@ -741,6 +872,8 @@ final class AdminRouteGenerator implements AdminRouteGeneratorInterface
                     }
 
                     $customActionsConfig[$routeId]['methods'] = array_map('strtoupper', $methods);
+                    $customActionsConfig[$routeId]['allowedDashboards'] = $adminRouteInstance->allowedDashboards;
+                    $customActionsConfig[$routeId]['deniedDashboards'] = $adminRouteInstance->deniedDashboards;
 
                     // store the actual action name for the route generation
                     $customActionsConfig[$routeId]['actionName'] = $action;

@@ -66,6 +66,34 @@ class LogoutUrlGenerator implements ResetInterface
         return $this->generateLogoutUrl($key, UrlGeneratorInterface::ABSOLUTE_URL);
     }
 
+    /**
+     * Returns the action and the hidden fields of a form triggering the logout.
+     *
+     * Unlike the URLs, this keeps the CSRF token out of the address bar and suits a
+     * logout endpoint restricted to POST requests. The fields hold the CSRF token when
+     * the firewall enables CSRF protection, under its "csrf_parameter" name, unless the
+     * route of the logout path takes it as a placeholder. Render each field as a hidden
+     * input of a form posted to the action, e.g. with Twig:
+     *
+     *     {% set form = logout_form() %}
+     *     <form method="post" action="{{ form.action }}">
+     *         {% for name, value in form.fields %}
+     *             <input type="hidden" name="{{ name }}" value="{{ value }}">
+     *         {% endfor %}
+     *         <button>Log out</button>
+     *     </form>
+     *
+     * The "csrf_field" key gives the name of the field that contains the CSRF token, or null. A template can use it to mark this field for client-side scripts.
+     *
+     * @return array{action: string, fields: array<string, string>, csrf_field: string|null}
+     */
+    public function getLogoutForm(?string $key = null): array
+    {
+        [$action, $fields, $csrfParameter] = $this->buildParts($key, UrlGeneratorInterface::ABSOLUTE_PATH);
+
+        return ['action' => $action, 'fields' => $fields, 'csrf_field' => null !== $csrfParameter && \array_key_exists($csrfParameter, $fields) ? $csrfParameter : null];
+    }
+
     public function setCurrentFirewall(?string $key, ?string $context = null): void
     {
         $this->currentFirewallName = $key;
@@ -77,6 +105,20 @@ class LogoutUrlGenerator implements ResetInterface
      */
     private function generateLogoutUrl(?string $key, int $referenceType): string
     {
+        [$url, $parameters] = $this->buildParts($key, $referenceType);
+
+        if (!$parameters) {
+            return $url;
+        }
+
+        return $url.(str_contains($url, '?') ? '&' : '?').http_build_query($parameters, '', '&');
+    }
+
+    /**
+     * @return array{0: string, 1: array<string, string>, 2: string|null}
+     */
+    private function buildParts(?string $key, int $referenceType): array
+    {
         [$logoutPath, $csrfTokenId, $csrfParameter, $csrfTokenManager] = $this->getListener($key);
 
         if (null === $logoutPath) {
@@ -85,31 +127,45 @@ class LogoutUrlGenerator implements ResetInterface
 
         $parameters = null !== $csrfTokenManager ? [$csrfParameter => (string) $csrfTokenManager->getToken($csrfTokenId)] : [];
 
-        if ('/' === $logoutPath[0]) {
-            if (!$this->requestStack) {
-                throw new \LogicException('Unable to generate the logout URL without a RequestStack.');
-            }
-
-            $request = $this->requestStack->getCurrentRequest();
-
-            if (!$request) {
-                throw new \LogicException('Unable to generate the logout URL without a Request.');
-            }
-
-            $url = UrlGeneratorInterface::ABSOLUTE_URL === $referenceType ? $request->getUriForPath($logoutPath) : $request->getBaseUrl().$logoutPath;
-
-            if ($parameters) {
-                $url .= '?'.http_build_query($parameters, '', '&');
-            }
-        } else {
+        if ('/' !== $logoutPath[0]) {
             if (!$this->router) {
                 throw new \LogicException('Unable to generate the logout URL without a Router.');
             }
 
-            $url = $this->router->generate($logoutPath, $parameters, $referenceType);
+            // the route may take the parameters as placeholders, only the others are left over
+            return [...self::splitQuery($this->router->generate($logoutPath, $parameters, $referenceType)), $csrfParameter];
         }
 
-        return $url;
+        if (!$this->requestStack) {
+            throw new \LogicException('Unable to generate the logout URL without a RequestStack.');
+        }
+
+        $request = $this->requestStack->getCurrentRequest();
+
+        if (!$request) {
+            throw new \LogicException('Unable to generate the logout URL without a Request.');
+        }
+
+        $url = UrlGeneratorInterface::ABSOLUTE_URL === $referenceType ? $request->getUriForPath($logoutPath) : $request->getBaseUrl().$logoutPath;
+
+        return [$url, $parameters, $csrfParameter];
+    }
+
+    /**
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private static function splitQuery(string $url): array
+    {
+        [$url, $query] = explode('?', $url, 2) + ['', ''];
+        $parameters = [];
+
+        // parse_str() cannot be used here as it turns dots and spaces in parameter names into underscores
+        foreach ('' === $query ? [] : explode('&', $query) as $pair) {
+            [$name, $value] = explode('=', $pair, 2) + ['', ''];
+            $parameters[urldecode($name)] = urldecode($value);
+        }
+
+        return [$url, $parameters];
     }
 
     /**

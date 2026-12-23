@@ -39,6 +39,7 @@ class Cookie
     protected ?string $expires = null;
     protected string $path;
     protected string $rawValue;
+    private bool $hostOnly = false;
 
     /**
      * Sets a cookie.
@@ -91,7 +92,7 @@ class Cookie
         $cookie = \sprintf('%s=%s', $this->name, $this->rawValue);
 
         if (null !== $this->expires) {
-            $dateTime = \DateTimeImmutable::createFromFormat('U', $this->expires, new \DateTimeZone('GMT'));
+            $dateTime = \PHP_INT_SIZE >= 8 ? \DateTimeImmutable::createFromTimestamp((int) $this->expires) : \DateTimeImmutable::createFromFormat('U', $this->expires, new \DateTimeZone('GMT'));
             $cookie .= '; expires='.str_replace('+0000', '', $dateTime->format(self::DATE_FORMATS[0]));
         }
 
@@ -155,6 +156,7 @@ class Cookie
         }
 
         $maxAge = null;
+        $hostOnly = null !== $url;
 
         foreach ($parts as $part) {
             $elements = explode('=', $part, 2);
@@ -196,17 +198,26 @@ class Cookie
                     continue;
                 }
 
+                $hostOnly = $hostOnly && 'domain' !== $attribute;
                 $values[$attribute] = $attributeValue;
             }
+        }
+
+        // a host can set a cookie for a public suffix that is its own name, but only for itself (RFC 6265 section 5.3)
+        if (!$hostOnly && null !== $url && !str_contains($domain = strtolower(trim($values['domain'], '.')), '.') && strtolower(rtrim($urlParts['host'], '.')) === $domain) {
+            $hostOnly = true;
+            $values['domain'] = $urlParts['host'];
         }
 
         if (null !== $maxAge) {
             $now = time();
             // 1 is the earliest expiration time, 0 means a session cookie
             $values['expires'] = 0 < $maxAge ? (\PHP_INT_MAX - $now > $maxAge ? $now + $maxAge : \PHP_INT_MAX) : 1;
+        } elseif ('0' === $values['expires']) {
+            $values['expires'] = 1;
         }
 
-        return new static(
+        $cookie = new static(
             $values['name'],
             $values['value'],
             $values['expires'],
@@ -217,6 +228,9 @@ class Cookie
             $values['passedRawValue'],
             $values['samesite']
         );
+        $cookie->hostOnly = $hostOnly;
+
+        return $cookie;
     }
 
     private static function parseDate(string $dateValue): ?string
@@ -286,6 +300,14 @@ class Cookie
     public function getDomain(): string
     {
         return $this->domain;
+    }
+
+    /**
+     * Returns true if the cookie is sent only to the host that set it, not to its subdomains.
+     */
+    public function isHostOnly(): bool
+    {
+        return $this->hostOnly;
     }
 
     /**

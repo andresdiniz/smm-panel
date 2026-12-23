@@ -42,6 +42,7 @@ class DebugCommand extends Command
         private array $extensions = [],
         private array $guessers = [],
         private ?FileLinkFormatter $fileLinkFormatter = null,
+        private array $dataClassTypes = [],
     ) {
         parent::__construct();
     }
@@ -58,28 +59,28 @@ class DebugCommand extends Command
             ->setHelp(<<<'EOF'
                 The <info>%command.name%</info> command displays information about form types.
 
-                  <info>php %command.full_name%</info>
+                  <info>%command.invocation%</info>
 
                 The command lists all built-in types, services types, type extensions and
                 guessers currently available.
 
-                  <info>php %command.full_name% Symfony\Component\Form\Extension\Core\Type\ChoiceType</info>
-                  <info>php %command.full_name% ChoiceType</info>
+                  <info>%command.invocation% Symfony\Component\Form\Extension\Core\Type\ChoiceType</info>
+                  <info>%command.invocation% ChoiceType</info>
 
                 The command lists all defined options that contains the given form type,
                 as well as their parents and type extensions.
 
-                  <info>php %command.full_name% ChoiceType choice_value</info>
+                  <info>%command.invocation% ChoiceType choice_value</info>
 
                 Use the <info>--show-deprecated</info> option to display form types with
                 deprecated options or the deprecated options of the given form type:
 
-                  <info>php %command.full_name% --show-deprecated</info>
-                  <info>php %command.full_name% ChoiceType --show-deprecated</info>
+                  <info>%command.invocation% --show-deprecated</info>
+                  <info>%command.invocation% ChoiceType --show-deprecated</info>
 
                 The command displays the definition of the given option name.
 
-                  <info>php %command.full_name% --format=json</info>
+                  <info>%command.invocation% --format=json</info>
 
                 The command lists everything in a machine readable json format.
                 EOF
@@ -95,6 +96,7 @@ class DebugCommand extends Command
             $object = null;
             $options['core_types'] = $this->getCoreTypes();
             $options['service_types'] = array_values(array_diff($this->types, $options['core_types']));
+            $options['data_class_types'] = $this->dataClassTypes;
             if ($input->getOption('show-deprecated')) {
                 $options['core_types'] = $this->filterTypesByDeprecated($options['core_types']);
                 $options['service_types'] = $this->filterTypesByDeprecated($options['service_types']);
@@ -105,7 +107,7 @@ class DebugCommand extends Command
                 sort($options[$k]);
             }
         } else {
-            if (!class_exists($class) || !is_subclass_of($class, FormTypeInterface::class)) {
+            if ((!class_exists($class) || !is_subclass_of($class, FormTypeInterface::class)) && !\in_array($class, $this->dataClassTypes, true)) {
                 $class = $this->getFqcnTypeClass($input, $io, $class);
             }
             $resolvedType = $this->formRegistry->getType($class);
@@ -150,7 +152,7 @@ class DebugCommand extends Command
         if (0 === $count = \count($classes)) {
             $message = \sprintf("Could not find type \"%s\" into the following namespaces:\n    %s", $shortClassName, implode("\n    ", $this->namespaces));
 
-            $allTypes = array_merge($this->getCoreTypes(), $this->types);
+            $allTypes = array_merge($this->getCoreTypes(), $this->types, $this->dataClassTypes);
             if ($alternatives = $this->findAlternatives($shortClassName, $allTypes)) {
                 if (1 === \count($alternatives)) {
                     $message .= "\n\nDid you mean this?\n    ";
@@ -238,7 +240,7 @@ class DebugCommand extends Command
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
     {
         if ($input->mustSuggestArgumentValuesFor('class')) {
-            $suggestions->suggestValues(array_merge($this->getCoreTypes(), $this->types));
+            $suggestions->suggestValues(array_merge($this->getCoreTypes(), $this->types, $this->dataClassTypes));
 
             return;
         }

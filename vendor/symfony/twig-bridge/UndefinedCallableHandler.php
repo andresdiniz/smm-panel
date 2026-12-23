@@ -26,8 +26,10 @@ class UndefinedCallableHandler
         'emojify' => 'emoji',
         'humanize' => 'form',
         'form_encode_currency' => 'form',
+        'normalize' => 'serializer',
         'serialize' => 'serializer',
         'trans' => 'translation',
+        'trans_html' => 'translation',
         'sanitize_html' => 'html-sanitizer',
         'yaml_encode' => 'yaml',
         'yaml_dump' => 'yaml',
@@ -83,12 +85,12 @@ class UndefinedCallableHandler
     ];
 
     private const FULL_STACK_ENABLE = [
-        'html-sanitizer' => 'enable "framework.html_sanitizer"',
+        'html-sanitizer' => 'enable "html_sanitizer"',
         'form' => 'enable "framework.form"',
         'security-core' => 'add the "SecurityBundle"',
         'security-http' => 'add the "SecurityBundle"',
         'web-link' => 'enable "framework.web_link"',
-        'workflow' => 'enable "framework.workflows"',
+        'workflow' => 'enable "workflow"',
     ];
 
     public static function onUndefinedFilter(string $name): TwigFilter|false

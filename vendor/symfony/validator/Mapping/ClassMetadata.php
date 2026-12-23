@@ -52,6 +52,7 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
     private ?GroupSequence $groupSequence = null;
     private bool $groupSequenceProvider = false;
     private ?string $groupProvider = null;
+    private bool $cascadeCurrentGroup = false;
 
     /**
      * The strategy for cascading objects.
@@ -94,6 +95,7 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
             'groupSequence' => $this->groupSequence,
             'groupSequenceProvider' => $this->groupSequenceProvider,
             'groupProvider' => $this->groupProvider,
+            'cascadeCurrentGroup' => $this->cascadeCurrentGroup,
             'members' => $this->members,
             'name' => $this->name,
             'properties' => $this->properties,
@@ -152,6 +154,10 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
 
             foreach ($this->getReflectionClass()->getProperties() as $property) {
                 if (isset($constraint->exclude[$property->getName()])) {
+                    continue;
+                }
+
+                if ($property->isVirtual() && !$property->hasHook(\PropertyHookType::Get)) {
                     continue;
                 }
 
@@ -289,8 +295,9 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
      */
     public function mergeConstraints(self $source): void
     {
-        if ($source->isGroupSequenceProvider()) {
+        if (!$this->isGroupSequenceProvider() && $source->isGroupSequenceProvider()) {
             $this->setGroupProvider($source->getGroupProvider());
+            $this->setCascadeCurrentGroup($source->getCascadeCurrentGroup());
             $this->setGroupSequenceProvider(true);
         }
 
@@ -389,6 +396,17 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
             $groupSequence = new GroupSequence($groupSequence);
         }
 
+        // the ::class constant of the annotated class is an alias of its group name
+        $groups = $groupSequence->groups;
+        foreach ($groups as $i => $group) {
+            if (\is_string($group) && $this->name === ltrim($group, '\\')) {
+                $groups[$i] = $this->getDefaultGroup();
+            }
+        }
+        if ($groups !== $groupSequence->groups) {
+            $groupSequence = new GroupSequence($groups);
+        }
+
         if (\in_array(Constraint::DEFAULT_GROUP, $groupSequence->groups, true)) {
             throw new GroupDefinitionException(\sprintf('The group "%s" is not allowed in group sequences.', Constraint::DEFAULT_GROUP));
         }
@@ -451,6 +469,20 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
     public function getGroupProvider(): ?string
     {
         return $this->groupProvider;
+    }
+
+    /**
+     * Sets whether the group being stepped through is cascaded to referenced objects,
+     * for a sequence returned by the group sequence provider as a plain array.
+     */
+    public function setCascadeCurrentGroup(bool $cascadeCurrentGroup): void
+    {
+        $this->cascadeCurrentGroup = $cascadeCurrentGroup;
+    }
+
+    public function getCascadeCurrentGroup(): bool
+    {
+        return $this->cascadeCurrentGroup;
     }
 
     public function getCascadingStrategy(): int

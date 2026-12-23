@@ -34,21 +34,25 @@ return static function (ContainerConfigurator $container) {
                 new Parameter('kernel.secret'),
                 null,
                 null,
+                service('clock')->nullOnInvalid(),
             ])
 
         ->set('security.authenticator.signature_remember_me_handler', SignatureRememberMeHandler::class)
             ->abstract()
+            ->lazy()
             ->args([
                 abstract_arg('signature hasher'),
                 abstract_arg('user provider'),
                 service('request_stack'),
                 abstract_arg('options'),
                 service('logger')->nullOnInvalid(),
+                service('clock')->nullOnInvalid(),
             ])
             ->tag('monolog.logger', ['channel' => 'security'])
 
         ->set('security.authenticator.persistent_remember_me_handler', PersistentRememberMeHandler::class)
             ->abstract()
+            ->lazy()
             ->args([
                 abstract_arg('token provider'),
                 abstract_arg('user provider'),
@@ -58,6 +62,7 @@ return static function (ContainerConfigurator $container) {
                 abstract_arg('token verifier'),
                 abstract_arg('signature properties'),
                 service('property_accessor')->nullOnInvalid(),
+                abstract_arg('realm'),
             ])
             ->tag('monolog.logger', ['channel' => 'security'])
 
@@ -88,7 +93,7 @@ return static function (ContainerConfigurator $container) {
             ->abstract()
             ->args([
                 abstract_arg('remember me handler'),
-                service('security.token_storage'),
+                service('security.untracked_token_storage'),
                 abstract_arg('options'),
                 service('logger')->nullOnInvalid(),
             ])
@@ -99,5 +104,6 @@ return static function (ContainerConfigurator $container) {
             ->parent('cache.system')
             ->private()
             ->tag('cache.pool')
+            ->tag('container.remove_if_missing', ['service' => 'cache.system'])
     ;
 };

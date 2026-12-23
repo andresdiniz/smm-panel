@@ -14,11 +14,13 @@ namespace Symfony\Bundle\SecurityBundle\DependencyInjection;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\AbstractFactory;
 use Symfony\Bundle\SecurityBundle\DependencyInjection\Security\Factory\AuthenticatorFactoryInterface;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
+use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Security\Http\Authentication\ExposeSecurityLevel;
 use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface;
+use Symfony\Component\Security\Http\EntryPoint\ReAuthenticationEntryPointInterface;
 use Symfony\Component\Security\Http\Session\SessionAuthenticationStrategy;
 
 /**
@@ -58,13 +60,26 @@ class MainConfiguration implements ConfigurationInterface
             ->docUrl('https://symfony.com/doc/{version:major}.{version:minor}/reference/configuration/security.html', 'symfony/security-bundle')
             ->children()
                 ->scalarNode('access_denied_url')->defaultNull()->example('/foo/error403')->end()
+                ->integerNode('recent_authentication_lifetime')
+                    ->min(1)
+                    ->defaultValue(2 * 3600)
+                    ->info('Number of seconds an interactive authentication keeps granting IS_AUTHENTICATED_RECENTLY. Use it to make sensitive actions require the user to authenticate again.')
+                    ->example('600')
+                ->end()
+                ->integerNode('very_recent_authentication_lifetime')
+                    ->min(1)
+                    ->defaultValue(5 * 60)
+                    ->info('Number of seconds an interactive authentication keeps granting IS_AUTHENTICATED_VERY_RECENTLY, a stricter bar than IS_AUTHENTICATED_RECENTLY for the most sensitive actions.')
+                    ->example('60')
+                ->end()
                 ->enumNode('session_fixation_strategy')
                     ->values([SessionAuthenticationStrategy::NONE, SessionAuthenticationStrategy::MIGRATE, SessionAuthenticationStrategy::INVALIDATE])
                     ->defaultValue(SessionAuthenticationStrategy::MIGRATE)
                 ->end()
                 ->enumNode('expose_security_errors')
-                    ->beforeNormalization()->ifString()->then(static fn ($v) => ExposeSecurityLevel::tryFrom($v))->end()
-                    ->values(ExposeSecurityLevel::cases())
+                    ->resolvesAtCompileTime()
+                    ->enumFqcn(ExposeSecurityLevel::class)
+                    ->cannotBeEmpty()
                     ->defaultValue(ExposeSecurityLevel::None)
                 ->end()
                 ->booleanNode('erase_credentials')
@@ -75,12 +90,13 @@ class MainConfiguration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->enumNode('strategy')
+                            ->resolvesAtCompileTime()
                             ->values($this->getAccessDecisionStrategies())
                         ->end()
-                        ->scalarNode('service')->end()
-                        ->scalarNode('strategy_service')->end()
-                        ->booleanNode('allow_if_all_abstain')->defaultFalse()->end()
-                        ->booleanNode('allow_if_equal_granted_denied')->defaultTrue()->end()
+                        ->scalarNode('service')->resolvesAtCompileTime()->end()
+                        ->scalarNode('strategy_service')->resolvesAtCompileTime()->end()
+                        ->booleanNode('allow_if_all_abstain')->resolvesAtCompileTime()->defaultFalse()->end()
+                        ->booleanNode('allow_if_equal_granted_denied')->resolvesAtCompileTime()->defaultTrue()->end()
                     ->end()
                     ->validate()
                         ->ifTrue(static fn ($v) => isset($v['strategy'], $v['service']))
@@ -112,6 +128,7 @@ class MainConfiguration implements ConfigurationInterface
         $rootNode
             ->children()
                 ->arrayNode('role_hierarchy', 'role')
+                    ->normalizeKeys(false)
                     ->useAttributeAsKey('id')
                     ->prototype('array')
                         ->performNoDeepMerging()
@@ -130,8 +147,18 @@ class MainConfiguration implements ConfigurationInterface
                 ->arrayNode('access_control', 'rule')
                     ->cannotBeOverwritten()
                     ->prototype('array')
+                        ->beforeNormalization()
+                            ->ifArray()
+                            ->then(static function (array $v) {
+                                if (isset($v['roles'], $v['allow_if']) || isset($v['role'], $v['allow_if'])) {
+                                    trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring both an access control rule "allow_if" and "roles" is deprecated, update "allow_if" instead.');
+                                }
+
+                                return $v;
+                            })
+                        ->end()
                         ->children()
-                            ->scalarNode('request_matcher')->defaultNull()->end()
+                            ->scalarNode('request_matcher')->resolvesAtCompileTime()->defaultNull()->end()
                             ->scalarNode('requires_channel')->defaultNull()->end()
                             ->scalarNode('path')
                                 ->defaultNull()
@@ -139,26 +166,37 @@ class MainConfiguration implements ConfigurationInterface
                                 ->example('^/path to resource/')
                             ->end()
                             ->scalarNode('host')->defaultNull()->end()
-                            ->integerNode('port')->defaultNull()->end()
+                            ->integerNode('port')->resolvesAtCompileTime()->defaultNull()->end()
                             ->arrayNode('ips', 'ip')
                                 ->acceptAndWrap(['string'])
                                 ->prototype('scalar')->end()
                             ->end()
                             ->arrayNode('attributes', 'attribute')
+                                ->normalizeKeys(false)
                                 ->useAttributeAsKey('key')
                                 ->prototype('scalar')->end()
                             ->end()
                             ->scalarNode('route')->defaultNull()->end()
                             ->arrayNode('methods', 'method')
+                                ->resolvesAtCompileTime()
                                 ->beforeNormalization()->ifString()->then(static fn ($v) => preg_split('/\s*,\s*/', $v))->end()
                                 ->prototype('scalar')->end()
                             ->end()
-                            ->scalarNode('allow_if')->defaultNull()->end()
-                        ->end()
-                        ->children()
+                            ->scalarNode('allow_if')
+                                ->beforeNormalization()->ifTrue(static fn ($v) => \is_bool($v))->then(static fn ($v) => $v ? 'true' : 'false')->end()
+                                ->defaultNull()
+                            ->end()
                             ->arrayNode('roles', 'role')
                                 ->beforeNormalization()->ifString()->then(static fn ($v) => preg_split('/\s*,\s*/', $v))->end()
                                 ->prototype('scalar')->end()
+                                ->validate()
+                                    ->ifTrue(static fn (array $v) => \count($v) > 1)
+                                    ->then(static function (array $v) {
+                                        trigger_deprecation('symfony/security-bundle', '8.2', 'Configuring an access control rule with many "roles" is deprecated, use "allow_if" or role hierarchy instead.');
+
+                                        return $v;
+                                    })
+                                ->end()
                             ->end()
                         ->end()
                     ->end()
@@ -178,6 +216,7 @@ class MainConfiguration implements ConfigurationInterface
                     ->isRequired()
                     ->requiresAtLeastOneElement()
                     ->disallowNewKeysInSubsequentConfigs()
+                    ->normalizeKeys(false)
                     ->useAttributeAsKey('name')
                     ->prototype('array')
                         ->children()
@@ -185,6 +224,7 @@ class MainConfiguration implements ConfigurationInterface
 
         $firewallNodeBuilder
             ->scalarNode('pattern')
+                ->resolvesAtCompileTime()
                 ->beforeNormalization()
                     ->ifArray()
                     ->then(static fn ($v) => \sprintf('(?:%s)', implode('|', $v)))
@@ -192,25 +232,40 @@ class MainConfiguration implements ConfigurationInterface
             ->end()
             ->scalarNode('host')->end()
             ->arrayNode('methods')
+                ->resolvesAtCompileTime()
                 ->beforeNormalization()->ifString()->then(static fn ($v) => preg_split('/\s*,\s*/', $v))->end()
                 ->prototype('scalar')->end()
             ->end()
-            ->booleanNode('security')->defaultTrue()->end()
+            ->booleanNode('security')->resolvesAtCompileTime()->defaultTrue()->end()
             ->scalarNode('user_checker')
+                ->resolvesAtCompileTime()
                 ->defaultValue('security.user_checker')
                 ->treatNullLike('security.user_checker')
                 ->info('The UserChecker to use when authenticating users in this firewall.')
             ->end()
-            ->scalarNode('request_matcher')->end()
+            ->booleanNode('user_checker_on_refresh')
+                ->resolvesAtCompileTime()
+                ->defaultFalse()
+                ->info('Whether to run this firewall\'s UserChecker again when the user is refreshed from the session, so that an account disabled during the session is rejected on the next request. It then runs on every request of this firewall, so enable it only if that checker is safe to call that often.')
+            ->end()
+            ->scalarNode('request_matcher')->resolvesAtCompileTime()->end()
             ->scalarNode('access_denied_url')->end()
-            ->scalarNode('access_denied_handler')->end()
+            ->scalarNode('access_denied_handler')->resolvesAtCompileTime()->end()
             ->scalarNode('entry_point')
+                ->resolvesAtCompileTime()
                 ->info(\sprintf('An enabled authenticator name or a service id that implements "%s".', AuthenticationEntryPointInterface::class))
             ->end()
-            ->scalarNode('provider')->end()
-            ->booleanNode('stateless')->defaultFalse()->end()
-            ->booleanNode('lazy')->defaultFalse()->end()
-            ->scalarNode('context')->cannotBeEmpty()->end()
+            ->scalarNode('entry_point_path')
+                ->info('A path, an absolute URL or a route name to redirect anonymous users to when they need to authenticate.')
+            ->end()
+            ->scalarNode('re_authentication_entry_point')
+                ->resolvesAtCompileTime()
+                ->info(\sprintf('An enabled authenticator name or a service id implementing "%s", started when the vote denying access asks for a re-authentication. Defaults to the firewall entry point when it implements this interface.', ReAuthenticationEntryPointInterface::class))
+            ->end()
+            ->scalarNode('provider')->resolvesAtCompileTime()->end()
+            ->booleanNode('stateless')->resolvesAtCompileTime()->defaultFalse()->end()
+            ->booleanNode('lazy')->resolvesAtCompileTime()->defaultFalse()->end()
+            ->scalarNode('context')->resolvesAtCompileTime()->cannotBeEmpty()->end()
             ->arrayNode('logout')
                 ->treatTrueLike([])
                 ->canBeUnset()
@@ -227,13 +282,13 @@ class MainConfiguration implements ConfigurationInterface
                     })
                 ->end()
                 ->children()
-                    ->booleanNode('enable_csrf')->defaultNull()->end()
+                    ->booleanNode('enable_csrf')->resolvesAtCompileTime()->defaultNull()->end()
                     ->scalarNode('csrf_token_id')->defaultValue('logout')->end()
                     ->scalarNode('csrf_parameter')->defaultValue('_csrf_token')->end()
-                    ->scalarNode('csrf_token_manager')->end()
-                    ->scalarNode('path')->defaultValue('/logout')->end()
+                    ->scalarNode('csrf_token_manager')->resolvesAtCompileTime()->end()
+                    ->scalarNode('path')->resolvesAtCompileTime()->defaultValue('/logout')->end()
                     ->scalarNode('target')->defaultValue('/')->end()
-                    ->booleanNode('invalidate_session')->defaultTrue()->end()
+                    ->booleanNode('invalidate_session')->resolvesAtCompileTime()->defaultTrue()->end()
                     ->arrayNode('clear_site_data')
                         ->performNoDeepMerging()
                         ->beforeNormalization()->ifString()->then(static fn ($v) => $v ? array_map('trim', explode(',', $v)) : [])->end()
@@ -267,11 +322,32 @@ class MainConfiguration implements ConfigurationInterface
             ->end()
             ->arrayNode('switch_user')
                 ->canBeUnset()
+                ->beforeNormalization()
+                    ->ifArray()
+                    ->then(static function ($v) {
+                        if (isset($v['csrf_token_manager'])) {
+                            $v['enable_csrf'] ??= true;
+                        } elseif ($v['enable_csrf'] ?? false) {
+                            $v['csrf_token_manager'] = 'security.csrf.token_manager';
+                        }
+
+                        return $v;
+                    })
+                ->end()
                 ->children()
-                    ->scalarNode('provider')->end()
+                    ->scalarNode('provider')->resolvesAtCompileTime()->end()
                     ->scalarNode('parameter')->defaultValue('_switch_user')->end()
                     ->scalarNode('role')->defaultValue('ROLE_ALLOWED_TO_SWITCH')->end()
                     ->scalarNode('target_route')->defaultValue(null)->end()
+                    ->scalarNode('path')
+                        ->defaultNull()
+                        ->cannotBeEmpty()
+                        ->info('Restrict user switching to this path (a path or route name). Declaring the route POST-only is up to the application. The parameter is no longer read from the request headers in this mode.')
+                    ->end()
+                    ->booleanNode('enable_csrf')->resolvesAtCompileTime()->defaultNull()->end()
+                    ->scalarNode('csrf_token_id')->defaultValue('switch_user')->end()
+                    ->scalarNode('csrf_parameter')->defaultValue('_csrf_token')->end()
+                    ->scalarNode('csrf_token_manager')->resolvesAtCompileTime()->end()
                 ->end()
             ->end()
             ->arrayNode('required_badges', 'required_badge')
@@ -332,6 +408,10 @@ class MainConfiguration implements ConfigurationInterface
                     return $firewall;
                 })
             ->end()
+            ->validate()
+                ->ifTrue(static fn ($v) => isset($v['entry_point'], $v['entry_point_path']))
+                ->thenInvalid('"entry_point" and "entry_point_path" cannot be used together.')
+            ->end()
         ;
     }
 
@@ -352,32 +432,32 @@ class MainConfiguration implements ConfigurationInterface
                         'my_entity_provider' => ['entity' => ['class' => 'SecurityBundle:User', 'property' => 'username']],
                     ])
                     ->requiresAtLeastOneElement()
+                    ->normalizeKeys(false)
                     ->useAttributeAsKey('name')
                     ->prototype('array')
         ;
 
         $providerNodeBuilder
             ->children()
-                ->scalarNode('id')->end()
+                ->scalarNode('id')->resolvesAtCompileTime()->end()
                 ->arrayNode('chain')
                     ->children()
                         ->arrayNode('providers', 'provider')
+                            ->resolvesAtCompileTime()
                             ->beforeNormalization()->ifString()->then(static fn ($v) => preg_split('/\s*,\s*/', $v))->end()
                             ->prototype('scalar')->end()
                         ->end()
                     ->end()
                 ->end()
+                ->appendFromCallback(function (NodeBuilder $builder) {
+                    foreach ($this->userProviderFactories as $factory) {
+                        $name = str_replace('-', '_', $factory->getKey());
+                        $factoryNode = $builder->arrayNode($name)->canBeUnset();
+
+                        $factory->addConfiguration($factoryNode);
+                    }
+                })
             ->end()
-        ;
-
-        foreach ($this->userProviderFactories as $factory) {
-            $name = str_replace('-', '_', $factory->getKey());
-            $factoryNode = $providerNodeBuilder->children()->arrayNode($name)->canBeUnset();
-
-            $factory->addConfiguration($factoryNode);
-        }
-
-        $providerNodeBuilder
             ->validate()
                 ->ifTrue(static fn ($v) => \count($v) > 1)
                 ->thenInvalid('You cannot set multiple provider types for the same provider')
@@ -403,6 +483,7 @@ class MainConfiguration implements ConfigurationInterface
                         ],
                     ])
                     ->requiresAtLeastOneElement()
+                    ->normalizeKeys(false)
                     ->useAttributeAsKey('class')
                     ->prototype('array')
                         ->canBeUnset()
@@ -410,6 +491,7 @@ class MainConfiguration implements ConfigurationInterface
                         ->acceptAndWrap(['string'], 'algorithm')
                         ->children()
                             ->scalarNode('algorithm')
+                                ->resolvesAtCompileTime()
                                 ->cannotBeEmpty()
                                 ->validate()
                                     ->ifTrue(static fn ($v) => !\is_string($v))
@@ -417,6 +499,7 @@ class MainConfiguration implements ConfigurationInterface
                                 ->end()
                             ->end()
                             ->arrayNode('migrate_from')
+                                ->resolvesAtCompileTime()
                                 ->acceptAndWrap(['string'])
                                 ->prototype('scalar')->end()
                             ->end()
@@ -426,13 +509,14 @@ class MainConfiguration implements ConfigurationInterface
                             ->booleanNode('encode_as_base64')->defaultTrue()->end()
                             ->scalarNode('iterations')->defaultValue(5000)->end()
                             ->integerNode('cost')
+                                ->info('Defaults to the lowest value bcrypt accepts when "framework.test" is enabled.')
                                 ->min(4)
                                 ->max(31)
                                 ->defaultNull()
                             ->end()
-                            ->scalarNode('memory_cost')->defaultNull()->end()
-                            ->scalarNode('time_cost')->defaultNull()->end()
-                            ->scalarNode('id')->end()
+                            ->scalarNode('memory_cost')->resolvesAtCompileTime()->info('Defaults to the lowest value argon2 accepts when "framework.test" is enabled.')->defaultNull()->end()
+                            ->scalarNode('time_cost')->info('Defaults to the lowest value argon2 accepts when "framework.test" is enabled.')->defaultNull()->end()
+                            ->scalarNode('id')->resolvesAtCompileTime()->end()
                         ->end()
                     ->end()
                 ->end()

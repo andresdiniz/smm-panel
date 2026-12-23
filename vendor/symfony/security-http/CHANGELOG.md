@@ -1,6 +1,65 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Make `#[IsCsrfTokenValid]` recoverable, so a controller can receive an `InvalidCsrfTokenException`
+ * Add `RedirectAuthenticationEntryPoint`, redirecting to a path or a route to start the authentication
+ * Add a `$firewallName` argument to `DefaultAuthenticationFailureHandler` to retain the referer after failed authentication
+ * Allow the issuers announced by the discovery documents when `OidcTokenHandler` is given an empty list of issuers
+ * Log the access tokens rejected by `OidcTokenHandler` at the `debug` level instead of `error`
+ * Make `FormLoginAuthenticator` a `ReAuthenticationEntryPointInterface`, sending the user back to the login form with their identifier filled in
+ * Add `AuthenticationUtils::getReAuthenticationAttribute()` and `SecurityRequestAttributes::RE_AUTHENTICATION_ATTRIBUTE`, the security attribute the current request is asking a re-authentication for
+ * Add `SenderConstraintInterface`, `DpopSenderConstraint` and the `$senderConstraint` argument of `AccessTokenAuthenticator`, to accept only the access tokens bound to a key the request proves it holds (RFC 9449); without it, `AccessTokenAuthenticator` refuses DPoP-bound tokens
+ * Add `DpopProofFactory`, to bind the tokens of an OIDC provider to a key the client holds (RFC 9449)
+ * Add `OidcBackChannelLogout`, `OidcLogoutToken`, `OidcEndedSessions`, `OidcBackChannelLogoutListener` and `OidcSessionEndedException` to support OpenID Connect Back-Channel Logout
+ * Add `CheckRefreshedUserEvent`, dispatched when a user restored from the session has been reloaded from its user provider, and `RefreshedUserCheckerListener`, which runs a user checker on it so an account disabled during a session is rejected on the next request
+ * Add argument `$mapRequestPayload` to `IsGrantedAttributeListener`, to map the `#[MapRequestPayload]`, `#[MapQueryString]` and `#[MapUploadedFile]` arguments that an `#[IsGranted]` subject reads before voting
+ * Add argument `$exception` to `TokenDeauthenticatedEvent::__construct()` and `TokenDeauthenticatedEvent::getException()`
+ * Handle security exceptions from a `kernel.exception` listener of the firewall, and deprecate `ExceptionListener::register()`, `ExceptionListener::unregister()` and the `$dispatcher` argument of `Firewall::__construct()`
+ * Register `ContextListener::onKernelResponse()` on the `kernel.response` event instead of on the event dispatcher at runtime
+ * Add `ReAuthenticationEntryPointInterface`, started by `ExceptionListener` when the vote denying an attribute requests a re-authentication for it
+ * Make `ExceptionListener` start a re-authentication instead of a login when the vote denying a remember-me user requests one
+ * Add `IsGrantedContext::isAuthenticatedRecently()` and `IsGrantedContext::isAuthenticatedVeryRecently()`
+ * Add `AuthenticationProofsListener`, which records an interactive authentication as an authentication proof of the token, under the methods its `AuthenticationMethodBadge` states
+ * Add `AuthenticationMethodBadge`, for an authenticator to state which authentication methods it verified; `form_login`, `json_login` and `http_basic` state `AuthenticationMethod::PASSWORD`
+ * Add `allowed_time_drift` option to `OidcTokenHandler` to configure time tolerance for token validation (`iat`, `nbf`, `exp` claims)
+ * Expose the OAuth2 scopes an access token was granted as the `oauth2_scope` token attribute, and add `OAuth2ScopeVoter` to require them with an `OAUTH2_SCOPE(...)` attribute
+ * Add `InsufficientScopeAccessDeniedHandler` to answer a denial caused by a missing scope with the RFC 6750 §3.1 challenge
+ * Add the `$audiences`, `$issuer`, `$claim`, `$clock` and `$allowedTimeDrift` arguments to `Oauth2TokenHandler`, which validates the `exp`, `nbf`, `iat`, `iss` and `aud` members of the introspection response against them
+ * Add `Oauth2TokenHandler::enableCache()`, `enableSignedResponse()` and `enableSignedResponseDiscovery()` to cache the introspection responses and to request and verify them as JWTs (RFC 9701)
+ * Throw a 403 `Symfony\Component\Security\Http\Exception\InvalidCsrfTokenException` instead of the `Security\Core` one when the `#[IsCsrfTokenValid]` attribute fails
+ * Add the deauthentication reason and the responsible user providers to `TokenDeauthenticatedEvent`
+ * Add `LogoutUrlGenerator::getLogoutForm()` to build a form that logs the user out with a POST
+ * Throw the status-code-specific `HttpException` (e.g. `NotFoundHttpException`, `AccessDeniedHttpException`) instead of a generic one when `#[IsGranted]`'s `statusCode` option is set
+ * Add `$httpUtils`, `$path`, `$csrfTokenManager`, `$csrfParameter` and `$csrfTokenId` arguments to `SwitchUserListener` to restrict user switching to a dedicated route protected by a CSRF token
+ * Add `$urlGenerator` and `$csrfTokenManager` arguments to `ImpersonateUrlGenerator` so that the generated URLs follow the `path` and CSRF configuration of the firewall
+ * Add `ImpersonateUrlGenerator::generateImpersonationForm()` and `generateExitForm()` to build a form that switches the user with a POST
+ * Add `$targetUri` argument to `ImpersonateUrlGenerator::generateImpersonationPath()` and `generateImpersonationUrl()`
+ * Configure the decorated handler of `CustomAuthenticationSuccessHandler` and `CustomAuthenticationFailureHandler` when they are called instead of when they are built, so that a single handler can be shared by several authenticators
+ * Add argument `$parameters` to `LoginLinkHandlerInterface::createLoginLink()` to add extra query parameters covered by the link signature, exposed as the `_login_link_parameters` request attribute when the link is consumed
+ * Add `OidcLoginAuthenticator`, `OidcClientInterface`, `OidcClient`, `OidcDiscovery` and `OidcSignatureVerifier` for the OpenID Connect Authorization Code Flow
+ * Cache the discovery document of the `oidc` access token handler for one hour, where it was fetched again on every refresh of the JWKS
+ * Add `ClientAuthenticationInterface` and its `ClientSecretBasic`, `ClientSecretPost`, `ClientSecretJwt`, `PrivateKeyJwt`, `TlsClientAuth`, `SelfSignedTlsClientAuth` and `NoClientAuthentication` implementations, which say how an OAuth2 client authenticates at the token endpoint
+ * Add `OidcEndSessionListener` for RP-Initiated Logout via the OIDC `end_session_endpoint`
+ * Add `UnsupportedReasons`, held by the `SecurityRequestAttributes::UNSUPPORTED_REASONS` request attribute while the profiler is enabled, so that `supports()` can tell why an authenticator did not support a request
+ * Add `OidcTokenRefresher` and `OidcTokenRefreshListener` to renew the OIDC access token with the refresh token grant
+ * Add the `$enforceAtJwtType` argument to `OidcTokenHandler` to reject the tokens whose `typ` header is not `at+jwt` (RFC 9068)
+ * Deprecate not passing the `$enforceAtJwtType` argument to `OidcTokenHandler`, it will default to `true` in 9.0
+ * Make `OidcTokenGenerator` emit the `at+jwt` type header RFC 9068 requires from an access token
+ * Add the `$resourceMetadataUri` argument to `AccessTokenAuthenticator`, advertised in the `resource_metadata` parameter of the `WWW-Authenticate` header (RFC 9728)
+ * Allow a list of identifiers in the `$audience` argument of `OidcTokenHandler` and `OidcTokenGenerator`
+ * Add `FallbackAuthenticationEntryPointInterface` for an entry point that only stands in for a firewall declaring no other one, and make `AccessTokenAuthenticator` one
+ * Add `OidcAuthorizationRequestEvent` to compute the extra parameters of each OIDC authorization request
+ * Allow keying the clients passed to `OidcTokenHandler::enableDiscovery()` by the issuer their discovery document must announce
+ * Add the `$limiterName` argument to `LoginThrottlingListener`, which dispatches `RateLimitExceededEvent` when login throttling rejects an attempt
+ * Add `#[FirewallListenerOrder]` to declare the firewall listeners a listener runs before or after
+ * Add argument `$clock` to `LoginLinkHandler::__construct()` and `SignatureRememberMeHandler::__construct()`, and make `LoginLinkNotification` use the global clock
+ * Add `UserNotFoundPasswordCheckListener`, which hashes the presented password when the user is not found, so that logins with an unknown username cost one password hash
+ * Add arguments `$hasherFactory` and `$hashLdapPasswords` to `UserCheckerListener`, to hash the presented password when the user checker rejects the user
+ * Hash the presented password in `CheckCredentialsListener` when the user has no password
+
 8.1
 ---
 

@@ -23,7 +23,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
  *
  * @internal
  */
-final class TokenAuthorizationChecker implements AuthorizationCheckerInterface, UserAuthorizationCheckerInterface
+final class TokenAuthorizationChecker implements AuthorizationCheckerInterface, GuestAuthorizationCheckerInterface
 {
     public function __construct(
         private readonly TokenInterface $token,
@@ -47,9 +47,9 @@ final class TokenAuthorizationChecker implements AuthorizationCheckerInterface, 
         return $this->accessDecisionManager->decide($this->token, [$attribute], $subject, $accessDecision);
     }
 
-    public function isGrantedForUser(UserInterface $user, mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool
+    public function isGrantedForUser(?UserInterface $user, mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool
     {
-        if (!$this->authorizationChecker instanceof UserAuthorizationCheckerInterface) {
+        if (!$this->authorizationChecker instanceof GuestAuthorizationCheckerInterface) {
             throw new \LogicException(\sprintf('"%s" cannot check the access of another user.', get_debug_type($this->authorizationChecker)));
         }
 

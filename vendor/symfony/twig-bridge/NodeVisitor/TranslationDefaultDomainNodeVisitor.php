@@ -11,9 +11,11 @@
 
 namespace Symfony\Bridge\Twig\NodeVisitor;
 
+use Symfony\Bridge\Twig\Node\TransDefaultDomainForSelfNode;
 use Symfony\Bridge\Twig\Node\TransDefaultDomainNode;
 use Symfony\Bridge\Twig\Node\TransNode;
 use Twig\Environment;
+use Twig\Error\SyntaxError;
 use Twig\Node\BlockNode;
 use Twig\Node\EmptyNode;
 use Twig\Node\Expression\ArrayExpression;
@@ -33,16 +35,43 @@ use Twig\NodeVisitor\NodeVisitorInterface;
 final class TranslationDefaultDomainNodeVisitor implements NodeVisitorInterface
 {
     private Scope $scope;
+    private ?ModuleNode $module = null;
 
-    public function __construct()
-    {
+    /** @var \WeakMap<ModuleNode, true> */
+    private \WeakMap $forSelfModules;
+
+    public function __construct(
+        private readonly TransDefaultDomainRegistry $registry = new TransDefaultDomainRegistry(),
+    ) {
         $this->scope = new Scope();
+        $this->forSelfModules = new \WeakMap();
     }
 
     public function enterNode(Node $node, Environment $env): Node
     {
+        if ($node instanceof ModuleNode) {
+            // a module is always the root of a traversal, so start from a pristine scope:
+            // compiling a template that throws leaves the previous scope unbalanced otherwise
+            $this->scope = new Scope();
+        }
+
         if ($node instanceof BlockNode || $node instanceof ModuleNode) {
             $this->scope = $this->scope->enter();
+        }
+
+        if ($node instanceof ModuleNode) {
+            $this->module = $node;
+
+            if (null !== $domain = $this->registry->getDomain($node->getSourceContext())) {
+                $this->scope->set('domain', new ConstantExpression($domain, $node->getTemplateLine()));
+            }
+        }
+
+        if ($node instanceof TransDefaultDomainForSelfNode) {
+            $this->checkForSelfDeclaration($node);
+
+            // the domain has already been applied to the whole template when entering the ModuleNode
+            return $node;
         }
 
         if ($node instanceof TransDefaultDomainNode) {
@@ -68,8 +97,10 @@ final class TranslationDefaultDomainNodeVisitor implements NodeVisitorInterface
             return $node;
         }
 
-        if ($node instanceof FilterExpression && 'trans' === ($node->hasAttribute('twig_callable') ? $node->getAttribute('twig_callable')->getName() : $node->getNode('filter')->getAttribute('value'))) {
+        if ($node instanceof FilterExpression && \in_array($filter = $node->hasAttribute('twig_callable') ? $node->getAttribute('twig_callable')->getName() : $node->getNode('filter')->getAttribute('value'), ['trans', 'trans_html'], true)) {
             $arguments = $node->getNode('arguments');
+            // the tags argument of trans_html comes before the arguments of trans
+            $domainIndex = 'trans_html' === $filter ? 2 : 1;
 
             if ($arguments instanceof EmptyNode) {
                 $arguments = new Nodes();
@@ -77,15 +108,15 @@ final class TranslationDefaultDomainNodeVisitor implements NodeVisitorInterface
             }
 
             if ($this->isNamedArguments($arguments)) {
-                if (!$arguments->hasNode('domain') && !$arguments->hasNode(1)) {
+                if (!$arguments->hasNode('domain') && !$arguments->hasNode($domainIndex)) {
                     $arguments->setNode('domain', $this->scope->get('domain'));
                 }
-            } elseif (!$arguments->hasNode(1)) {
-                if (!$arguments->hasNode(0)) {
-                    $arguments->setNode(0, new ArrayExpression([], $node->getTemplateLine()));
+            } elseif (!$arguments->hasNode($domainIndex) && ('trans_html' !== $filter || $arguments->hasNode(0))) {
+                if (!$arguments->hasNode($domainIndex - 1)) {
+                    $arguments->setNode($domainIndex - 1, new ArrayExpression([], $node->getTemplateLine()));
                 }
 
-                $arguments->setNode(1, $this->scope->get('domain'));
+                $arguments->setNode($domainIndex, $this->scope->get('domain'));
             }
         } elseif ($node instanceof TransNode) {
             if (!$node->hasNode('domain')) {
@@ -106,12 +137,31 @@ final class TranslationDefaultDomainNodeVisitor implements NodeVisitorInterface
             $this->scope = $this->scope->leave();
         }
 
+        if ($node instanceof ModuleNode) {
+            foreach ($node->getAttribute('embedded_templates') as $embeddedTemplate) {
+                if (isset($this->forSelfModules[$embeddedTemplate])) {
+                    throw new SyntaxError('The "trans_default_domain" tag cannot be used with "for _self" inside an "embed" tag.', $embeddedTemplate->getTemplateLine(), $node->getSourceContext());
+                }
+            }
+
+            $this->registry->markTemplateParsed($node->getSourceContext());
+        }
+
         return $node;
     }
 
     public function getPriority(): int
     {
         return -10;
+    }
+
+    private function checkForSelfDeclaration(TransDefaultDomainForSelfNode $node): void
+    {
+        if (isset($this->forSelfModules[$this->module])) {
+            throw new SyntaxError('The "trans_default_domain" tag can be used with "for _self" only once per template.', $node->getTemplateLine(), $node->getSourceContext());
+        }
+
+        $this->forSelfModules[$this->module] = true;
     }
 
     private function isNamedArguments(Node $arguments): bool

@@ -151,7 +151,8 @@ By default, items in the collection are represented by a single line showing
 their ``__toString()`` value. Use this option to define how to get the string
 representation of each collection entry::
 
-    // this calls the 'getFullName()' method in the entity
+    // this calls the 'getFullName()' method in the entity (a string is always
+    // the name of a method of the entity, never the name of a PHP function)
     yield CollectionField::new('...')->setEntryToStringMethod('getFullName');
 
     // you can also pass a callable to generate the string
@@ -200,6 +201,13 @@ class name of the controller as the first argument::
     For Doctrine associations, you can omit the ``useEntryCrudForm()`` method.
     When no Symfony form option ``entry_type`` is set, ``CollectionField`` for
     association properties will use ``CrudFormType`` as the default ``entry_type``.
+
+.. note::
+
+    The CRUD form of the entries applies the ``setEntityPermission()`` option
+    of its CRUD controller. If the user doesn't have permission to access any
+    of the entries, the field is not included in the form. Read more about
+    :ref:`restricting the items displayed to users <security-fields>`.
 
 JavaScript Events
 -----------------

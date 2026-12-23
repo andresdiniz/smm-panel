@@ -1,11 +1,27 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Add the `IterableToArrayCollection` transform for the ObjectMapper component
+ * Throw a `ConstraintDefinitionException` when a field checked by `UniqueEntity` holds an array or is a to-many association
+ * Allow using closures with the `#[MapEntity]` attribute
+ * Deprecate `DoctrineCloseConnectionMiddleware` and `DoctrineOpenTransactionLoggerMiddleware`, use `DoctrineDbalCloseConnectionMiddleware` and `DoctrineDbalOpenTransactionLoggerMiddleware` instead
+ * Add `DoctrineDbalPingConnectionMiddleware` to ping DBAL connections without requiring the ORM
+ * Add `DoctrineDbalTransactionMiddleware` to wrap all handlers in a single DBAL transaction without requiring the ORM
+ * Map `DatePoint` properties to the `date_point` Doctrine type, so schema tools detect them without an explicit `type`
+ * Load a list of entities into `array`-typed controller and command arguments with `#[MapEntity]`, using `findBy()`
+ * Add the `EntityExists` constraint for validating that a value references an existing entity
+ * Add `CollectionDenormalizer` to denormalize arrays into Doctrine collections
+ * Add `before` and `after` to the `doctrine.event_listener` tag to order listeners
+ * Add `MessengerInboxDoctrineSchemaListener` to add the tables of the Messenger inboxes to the Doctrine schema
+
 8.1
 ---
 
  * Add option `uid_format` to `EntityType`
- * Deprecate setting an `$aliasMap` in `RegisterMappingsPass`. Namespace aliases are no longer supported in Doctrine.
+ * Deprecate setting an `$aliasMap` in `RegisterMappingsPass`; namespace aliases are no longer supported in Doctrine
 
 8.0
 ---

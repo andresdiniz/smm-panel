@@ -29,11 +29,22 @@ use Symfony\Component\HttpKernel\KernelInterface;
  */
 class TestContainer extends Container
 {
+    /**
+     * @var array<string, list<object>>
+     */
+    private array $keptState = [];
+
+    /**
+     * @param iterable<string, object>    $keptServices The services tagged "kernel.test_state" with "keep", when they are instantiated
+     * @param array<string, list<string>> $stateMethods The methods given by the "kernel.test_state" tag, by service id
+     */
     public function __construct(
         private KernelInterface $kernel,
         private string $privateServicesLocatorId,
         private array $renamedIds = [],
         private array $nonSharedServices = [],
+        private iterable $keptServices = [],
+        private array $stateMethods = [],
         private array $privateServiceIds = [],
     ) {
     }
@@ -114,7 +125,10 @@ class TestContainer extends Container
         return 'service_container' !== $id && ($container->initialized($id) || isset($container->privates[$id]));
     }
 
-    public function reset(): void
+    /**
+     * @param bool $shutdown Whether the container is being shut down
+     */
+    public function reset(/* bool $shutdown = false */): void
     {
         // ignore the call
     }
@@ -127,6 +141,70 @@ class TestContainer extends Container
     public function getRemovedIds(): array
     {
         return $this->getPublicContainer()->getRemovedIds();
+    }
+
+    /**
+     * Keeps a copy of the services tagged "kernel.test_state" with "keep", before the kernel resets them.
+     *
+     * @return array<string, list<object>> The copies kept so far, by service id
+     */
+    public function keepState(): array
+    {
+        foreach ($this->keptServices as $id => $service) {
+            $this->keptState[$id][] = clone $service;
+        }
+
+        return $this->keptState;
+    }
+
+    /**
+     * Keeps a copy of the services tagged "kernel.test_state" with "keep" when the services resetter runs, unless the container is being shut down.
+     *
+     * @param bool $shutdown Whether the container is being shut down
+     */
+    public function keepStateBeforeReset(bool $shutdown = false): void
+    {
+        if (!$shutdown) {
+            $this->keepState();
+        }
+    }
+
+    /**
+     * Receives the copies kept by the container that the kernel used before it rebooted.
+     *
+     * @param array<string, list<object>> $state
+     */
+    public function setKeptState(array $state): void
+    {
+        $this->keptState = $state;
+    }
+
+    /**
+     * Returns the copies of a service kept before the kernel reset it, the oldest first.
+     *
+     * @return list<object>
+     */
+    public function getKeptState(string $id): array
+    {
+        return $this->keptState[$id] ?? [];
+    }
+
+    /**
+     * Calls the methods given by the "kernel.test_state" tag, so that the next test starts from a clean state.
+     */
+    public function resetState(): void
+    {
+        foreach ($this->stateMethods as $id => $methods) {
+            if (!$this->has($id)) {
+                continue;
+            }
+
+            $service = $this->get($id);
+
+            foreach ($methods as $method) {
+                $service->$method();
+            }
+        }
     }
 
     private function getPublicContainer(): Container
