@@ -1,0 +1,11 @@
+<details class="service-glossary">
+    <summary>O que significam as siglas dos serviços?</summary>
+    <dl>
+        {% for term in service_glossary() %}
+            <div>
+                <dt>{{ term.code }} — {{ term.label }}</dt>
+                <dd>{{ term.meaning }}</dd>
+            </div>
+        {% endfor %}
+    </dl>
+</details>

@@ -20,7 +20,7 @@
       </span>
 
       <h1 class="on-title">Crie um<br>novo pedido</h1>
-      <p class="on-desc">Selecione o serviço, informe a URL e a quantidade. O valor é descontado do seu saldo instantaneamente após a confirmação.</p>
+      <p class="on-desc">Selecione o serviço, informe a URL e a quantidade. Você confere o resumo antes de confirmar; o valor é descontado do seu saldo somente depois da confirmação.</p>
 
       <ul class="on-tips">
         <li class="on-tip">
@@ -29,7 +29,7 @@
         </li>
         <li class="on-tip">
           <span class="on-tip__icon"><i data-lucide="shield-check" width="15" height="15"></i></span>
-          <span>Saldo debitado só após confirmação</span>
+          <span>Resumo para conferir antes de debitar</span>
         </li>
         <li class="on-tip">
           <span class="on-tip__icon"><i data-lucide="refresh-cw" width="15" height="15"></i></span>
@@ -134,7 +134,7 @@
           <i class="on-input-icon" data-lucide="hash" width="15" height="15"></i>
           <input type="number" name="quantity" id="qtyInput" class="on-control on-control--icon" min="1" required toolparamdescription="Quantidade desejada, respeitando o mínimo e o máximo do serviço">
         </div>
-        <span class="on-hint" id="qtyHint">Selecione um serviço para ver o intervalo permitido.</span>
+        <span class="on-hint" id="qtyHint" aria-live="polite">Selecione um serviço para ver o intervalo permitido.</span>
       </div>
 
       {# Preview de preço #}
@@ -147,18 +147,88 @@
       </div>
 
       <div class="on-warn" id="warnQty" role="alert"></div>
-      <div class="on-warn" id="warnBalance" role="alert">Saldo insuficiente para este pedido. <a href="{{ path('app_wallet_index') }}">Adicionar saldo</a></div>
+      <div class="on-warn" id="warnBalance" role="alert">Saldo insuficiente para este pedido. <a href="{{ path('app_wallet_deposit') }}">Adicionar saldo</a></div>
 
       <button type="submit" class="on-submit" id="orderSubmit">
         <i data-lucide="check-circle" width="19" height="19"></i>
-        Criar pedido
+        Revisar pedido
       </button>
     </form>
   </div>
 
 </div>
+
+{# ── CONFIRMAÇÃO ── #}
+<dialog class="on-confirm" id="orderConfirm" aria-labelledby="ocTitle">
+  <form method="dialog" class="on-confirm__box">
+    <h2 id="ocTitle">Confirme seu pedido</h2>
+    <dl class="on-confirm__list">
+      <div><dt>Serviço</dt><dd id="ocService"></dd></div>
+      <div><dt>Link</dt><dd id="ocLink"></dd></div>
+      <div><dt>Quantidade</dt><dd id="ocQty"></dd></div>
+      <div><dt>Total a debitar</dt><dd id="ocTotal"></dd></div>
+      <div><dt>Saldo após o pedido</dt><dd id="ocBalance"></dd></div>
+    </dl>
+    <p class="on-confirm__desc" id="ocDesc" hidden></p>
+    <p class="on-confirm__note">O valor é debitado do seu saldo assim que você confirmar. O link precisa ser público.</p>
+    <div class="on-confirm__actions">
+      <button type="submit" value="cancel" class="on-confirm__btn">Voltar e editar</button>
+      <button type="button" id="ocConfirm" class="on-confirm__btn on-confirm__btn--primary">Confirmar e criar pedido</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block javascripts %}
   <script src="{{ asset('js/order-new.js') }}" defer></script>
+  <script>
+    (function () {
+      var form = document.getElementById('orderForm');
+      var dlg = document.getElementById('orderConfirm');
+      if (!form || !dlg || typeof dlg.showModal !== 'function') { return; }
+
+      var sel = document.getElementById('serviceSelect');
+      var qty = document.getElementById('qtyInput');
+      var url = document.getElementById('targetUrl');
+      var submit = document.getElementById('orderSubmit');
+      var balance = parseInt(form.dataset.balance || '0', 10);
+      var confirmed = false;
+
+      function money(cents) {
+        return 'R$ ' + (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+      }
+      function put(id, text) {
+        document.getElementById(id).textContent = text;
+      }
+
+      form.addEventListener('submit', function (event) {
+        if (confirmed) { return; }
+        event.preventDefault();
+
+        var opt = sel.options[sel.selectedIndex];
+        var q = parseInt(qty.value, 10) || 0;
+        var perThousand = parseInt(opt.dataset.price || '0', 10);
+        var cents = Math.ceil(perThousand * q / 1000);
+        var desc = opt.dataset.desc || '';
+        var descEl = document.getElementById('ocDesc');
+
+        put('ocService', opt.textContent.trim());
+        put('ocLink', url.value);
+        put('ocQty', q.toLocaleString('pt-BR'));
+        put('ocTotal', money(cents));
+        put('ocBalance', money(balance - cents));
+        descEl.textContent = desc;
+        descEl.hidden = desc === '';
+
+        dlg.showModal();
+      });
+
+      document.getElementById('ocConfirm').addEventListener('click', function () {
+        confirmed = true;
+        dlg.close();
+        submit.disabled = true;
+        HTMLFormElement.prototype.submit.call(form);
+      });
+    })();
+  </script>
 {% endblock %}

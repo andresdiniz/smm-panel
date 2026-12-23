@@ -20,8 +20,12 @@ class FaqController extends AbstractController
                 'answer' => 'Sim. O painel não solicita senha das redes sociais e processa pedidos por serviços selecionados na plataforma.',
             ],
             [
+                'question' => 'Preciso criar uma conta para fazer um pedido?',
+                'answer' => 'Não é obrigatório. Em "Pedir sem login" você escolhe o serviço, paga por Pix e recebe por e-mail um link para definir sua senha e acompanhar o pedido. Para usar saldo na carteira e recarregar por cartão, é preciso entrar ou criar uma conta.',
+            ],
+            [
                 'question' => 'Quanto tempo leva a entrega?',
-                'answer' => 'O tempo depende do serviço, da quantidade e da fila de processamento. Cada página de serviço informa o prazo estimado.',
+                'answer' => 'O tempo depende do serviço, da quantidade e da fila de processamento. Depois de criar o pedido, você acompanha o andamento no painel, com as quantidades inicial, entregue e restante.',
             ],
             [
                 'question' => 'Preciso informar minha senha?',
