@@ -19,6 +19,8 @@ use Symfony\Component\Console\Completion\CompletionInput;
 use Symfony\Component\Console\Completion\CompletionSuggestions;
 use Symfony\Component\Console\Exception\InvalidArgumentException;
 use Symfony\Component\Console\Exception\LogicException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Helper\CommandInvocation;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -61,16 +63,16 @@ class ConfigDebugCommand extends AbstractConfigCommand
 
                 Either the extension alias or bundle name can be used:
 
-                  <info>php %command.full_name% framework</info>
-                  <info>php %command.full_name% FrameworkBundle</info>
+                  <info>%command.invocation% framework</info>
+                  <info>%command.invocation% FrameworkBundle</info>
 
                 The <info>--format</info> option specifies the format of the command output:
 
-                  <info>php %command.full_name% framework --format=json</info>
+                  <info>%command.invocation% framework --format=json</info>
 
                 For dumping a specific option, add its path as second argument:
 
-                  <info>php %command.full_name% framework serializer.enabled</info>
+                  <info>%command.invocation% framework serializer.enabled</info>
 
                 EOF
             )
@@ -86,38 +88,47 @@ class ConfigDebugCommand extends AbstractConfigCommand
             $this->listBundles($errorIo);
             $this->listNonBundleExtensions($errorIo);
 
-            $errorIo->comment('Provide the name of a bundle as the first argument of this command to dump its configuration. (e.g. <comment>debug:config FrameworkBundle</comment>)');
-            $errorIo->comment('For dumping a specific option, add its path as the second argument of this command. (e.g. <comment>debug:config FrameworkBundle serializer</comment> to dump the <comment>framework.serializer</comment> configuration)');
+            $invocation = CommandInvocation::formatEscaped($this);
+            $errorIo->comment(\sprintf('Provide the name of a bundle as the first argument of this command to dump its configuration. (e.g. <comment>%s FrameworkBundle</comment>)', $invocation));
+            $errorIo->comment(\sprintf('For dumping a specific option, add its path as the second argument of this command. (e.g. <comment>%s FrameworkBundle serializer</comment> to dump the <comment>framework.serializer</comment> configuration)', $invocation));
 
             return 0;
         }
 
         $extension = $this->findExtension($name);
-        $extensionAlias = $extension->getAlias();
         $container = $this->compileContainer();
+        $path = $input->getArgument('path');
+
+        if (null !== $path && null !== $aliased = $this->resolveAliasedPath($extension, $path, $container)) {
+            [$extension, $path, $aliasPath] = $aliased;
+            $name = $extension->getAlias();
+            $errorIo->comment(\sprintf('"%s" is an alias of the "%s" configuration.', $aliasPath, $name));
+        }
+
+        $extensionAlias = $extension->getAlias();
 
         $config = $this->getConfig($extension, $container, $input->getOption('resolve-env'));
 
         $format = $input->getOption('format');
 
-        if (\in_array($format, ['txt', 'yml'], true) && !class_exists(Yaml::class)) {
+        if (\in_array($format, ['txt', 'yaml'], true) && !class_exists(Yaml::class)) {
             $errorIo->error('Setting the "format" option to "txt" or "yaml" requires the Symfony Yaml component. Try running "composer install symfony/yaml" or use "--format=json" instead.');
 
             return 1;
         }
 
-        if (null === $path = $input->getArgument('path')) {
+        if (null === $path) {
             if ('txt' === $input->getOption('format')) {
                 $io->title(
-                    \sprintf('Current configuration for %s', $name === $extensionAlias ? \sprintf('extension with alias "%s"', $extensionAlias) : \sprintf('"%s"', $name))
+                    \sprintf('Current configuration for %s', OutputFormatter::escape($name === $extensionAlias ? \sprintf('extension with alias "%s"', $extensionAlias) : \sprintf('"%s"', $name)))
                 );
 
                 if ($docUrl = $this->getDocUrl($extension, $container)) {
-                    $io->comment(\sprintf('Documentation at %s', $docUrl));
+                    $io->comment(\sprintf('Documentation at %s', OutputFormatter::escape($docUrl)));
                 }
             }
 
-            $io->writeln($this->convertToFormat([$extensionAlias => $config], $format));
+            $io->writeln($this->convertToFormat([$extensionAlias => $config], $format), OutputInterface::OUTPUT_RAW);
 
             return 0;
         }
@@ -130,9 +141,11 @@ class ConfigDebugCommand extends AbstractConfigCommand
             return 1;
         }
 
-        $io->title(\sprintf('Current configuration for "%s.%s"', $extensionAlias, $path));
+        if ('txt' === $format) {
+            $io->title(\sprintf('Current configuration for "%s.%s"', OutputFormatter::escape($extensionAlias), OutputFormatter::escape($path)));
+        }
 
-        $io->writeln($this->convertToFormat($config, $format));
+        $io->writeln($this->convertToFormat($config, $format), OutputInterface::OUTPUT_RAW);
 
         return 0;
     }
@@ -141,7 +154,7 @@ class ConfigDebugCommand extends AbstractConfigCommand
     {
         return match ($format) {
             'txt', 'yaml' => Yaml::dump($config, 10),
-            'json' => json_encode($config, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE),
+            'json' => json_encode($config, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE | \JSON_INVALID_UTF8_SUBSTITUTE),
             default => throw new InvalidArgumentException(\sprintf('Supported formats are "%s".', implode('", "', $this->getAvailableFormatOptions()))),
         };
     }
@@ -149,10 +162,12 @@ class ConfigDebugCommand extends AbstractConfigCommand
     private function compileContainer(): ContainerBuilder
     {
         $kernel = clone $this->getApplication()->getKernel();
-        $kernel->boot();
+        $buildContainer = \Closure::bind(function (): ContainerBuilder {
+            $this->initializeBundles();
 
-        $method = new \ReflectionMethod($kernel, 'buildContainer');
-        $container = $method->invoke($kernel);
+            return $this->buildContainer();
+        }, $kernel, $kernel::class);
+        $container = $buildContainer();
         if ($this->envVarProcessors) {
             $container->set('container.env_var_processors_locator', $this->envVarProcessors);
         }
@@ -168,17 +183,41 @@ class ConfigDebugCommand extends AbstractConfigCommand
      */
     private function getConfigForPath(array $config, string $path, string $alias): mixed
     {
-        $steps = explode('.', $path);
-
-        foreach ($steps as $step) {
-            if (!\is_array($config) || !\array_key_exists($step, $config)) {
-                throw new LogicException(\sprintf('Unable to find configuration for "%s.%s".', $alias, $path));
-            }
-
-            $config = $config[$step];
+        if (null === $found = self::resolvePath($config, explode('.', $path))) {
+            throw new LogicException(\sprintf('Unable to find configuration for "%s.%s".', $alias, $path));
         }
 
-        return $config;
+        return $found[0];
+    }
+
+    /**
+     * Resolves the steps of a path against the configuration, joining consecutive steps
+     * when a key contains dots, e.g. "options.option.main" for the "option.main" key.
+     *
+     * @param list<string> $steps
+     *
+     * @return array{0: mixed}|null The value wrapped in an array, or null when the path leads nowhere
+     */
+    private static function resolvePath(mixed $config, array $steps): ?array
+    {
+        if (!$steps) {
+            return [$config];
+        }
+
+        if (!\is_array($config)) {
+            return null;
+        }
+
+        // shortest key first, so that a path made of single steps resolves without backtracking
+        for ($i = 1; $i <= \count($steps); ++$i) {
+            $key = implode('.', \array_slice($steps, 0, $i));
+
+            if (\array_key_exists($key, $config) && null !== $found = self::resolvePath($config[$key], \array_slice($steps, $i))) {
+                return $found;
+            }
+        }
+
+        return null;
     }
 
     private function getConfigForExtension(ExtensionInterface $extension, ContainerBuilder $container): array
@@ -257,11 +296,13 @@ class ConfigDebugCommand extends AbstractConfigCommand
 
     private function getConfig(ExtensionInterface $extension, ContainerBuilder $container, bool $resolveEnvs = false): mixed
     {
-        return $container->resolveEnvPlaceholders(
+        $config = $container->resolveEnvPlaceholders(
             $container->getParameterBag()->resolveValue(
                 $this->getConfigForExtension($extension, $container)
             ), $resolveEnvs ?: null
         );
+
+        return $resolveEnvs ? $container->getParameterBag()->unescapeValue($config) : $config;
     }
 
     private static function buildPathsCompletion(array $paths, string $prefix = ''): array

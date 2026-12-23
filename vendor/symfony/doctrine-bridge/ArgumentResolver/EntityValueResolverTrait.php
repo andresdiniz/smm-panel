@@ -65,6 +65,10 @@ trait EntityValueResolverTrait
         if (\is_array($id) && \in_array(null, $id, true)) {
             return null;
         }
+        // Doctrine would load all the entities that match a list of values
+        if (\is_array($id) && array_filter($id, \is_array(...))) {
+            return null;
+        }
 
         if ($options->evictCache && $manager instanceof EntityManagerInterface) {
             $cacheProvider = $manager->getCache();
@@ -94,6 +98,30 @@ trait EntityValueResolverTrait
 
         try {
             return $expressionLanguage->evaluate($options->expr, $variables);
+        } catch (NoResultException|ConversionException) {
+            return null;
+        }
+    }
+
+    /**
+     * Finds a list of entities by criteria.
+     */
+    private function findByCriteria(ObjectManager $manager, MapEntity $options, array $criteria): array
+    {
+        try {
+            return $manager->getRepository($options->class)->findBy($criteria);
+        } catch (ConversionException) {
+            return [];
+        }
+    }
+
+    /**
+     * Finds an entity via closure.
+     */
+    private function findViaClosure(ObjectManager $manager, MapEntity $options, mixed $context): object|iterable|null
+    {
+        try {
+            return ($options->expr)($context, $manager->getRepository($options->class));
         } catch (NoResultException|ConversionException) {
             return null;
         }

@@ -53,7 +53,7 @@ use Symfony\Contracts\Service\ServiceSubscriberInterface;
 use Twig\Environment;
 
 /**
- * Provides the helpers from AbstractControler as a standalone service.
+ * Provides the helpers from AbstractController as a standalone service.
  *
  * Best used together with #[AutowireMethodOf] to remove any coupling.
  */
@@ -403,7 +403,7 @@ class ControllerHelper implements ServiceSubscriberInterface
     /**
      * Adds a Link HTTP header to the current response.
      *
-     * @see https://tools.ietf.org/html/rfc5988
+     * @see https://www.rfc-editor.org/rfc/rfc8288.html
      */
     public function addLink(Request $request, LinkInterface $link): void
     {

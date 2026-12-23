@@ -11,26 +11,33 @@
 
 namespace Symfony\Component\Messenger\Command;
 
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\SignalableCommandInterface;
 use Symfony\Component\Console\Exception\RuntimeException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Helper\CommandInvocation;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\EventDispatcher\ScopedEventDispatcher;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageSkipEvent;
 use Symfony\Component\Messenger\EventListener\StopWorkerOnMessageLimitListener;
+use Symfony\Component\Messenger\Failure\FailedMessageRepository;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
+use Symfony\Component\Messenger\Stamp\TrustStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 use Symfony\Component\Messenger\Transport\Receiver\SingleMessageReceiver;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Worker;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\EventDispatcher\ListenerIntrospectionInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
 /**
@@ -43,18 +50,21 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
 
     private bool $shouldStop = false;
     private bool $forceExit = false;
+    private bool $redispatchFailed = false;
     private ?Worker $worker = null;
+    private ScopedEventDispatcher $scopedDispatcher;
 
     public function __construct(
         ?string $globalReceiverName,
         ServiceProviderInterface $failureTransports,
         private MessageBusInterface $messageBus,
-        private EventDispatcherInterface $eventDispatcher,
+        private EventDispatcherInterface&ListenerIntrospectionInterface $eventDispatcher,
         private ?LoggerInterface $logger = null,
         ?PhpSerializer $phpSerializer = null,
         private ?array $signals = null,
+        ?ClockInterface $clock = null,
     ) {
-        parent::__construct($globalReceiverName, $failureTransports, $phpSerializer);
+        parent::__construct($globalReceiverName, $failureTransports, $phpSerializer, $clock);
     }
 
     protected function configure(): void
@@ -63,13 +73,17 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
             ->setDefinition([
                 new InputArgument('id', InputArgument::IS_ARRAY, 'Specific message id(s) to retry'),
                 new InputOption('force', null, InputOption::VALUE_NONE, 'Force action without confirmation'),
+                new InputOption('redispatch', null, InputOption::VALUE_NONE, 'Redispatch messages to their configured transport instead of handling them synchronously'),
                 new InputOption('transport', null, InputOption::VALUE_REQUIRED, 'Use a specific failure transport', self::DEFAULT_TRANSPORT_OPTION),
                 new InputOption('keepalive', null, InputOption::VALUE_REQUIRED, 'Whether to use the transport\'s keepalive mechanism if implemented', self::DEFAULT_KEEPALIVE_INTERVAL),
+                new InputOption('class-filter', null, InputOption::VALUE_REQUIRED, 'Filter by a specific class name'),
+                new InputOption('failed-after', null, InputOption::VALUE_REQUIRED, 'Only select messages that failed at or after this date; messages with no known failure time are never selected'),
+                new InputOption('failed-before', null, InputOption::VALUE_REQUIRED, 'Only select messages that failed at or before this date; messages with no known failure time are never selected'),
             ])
             ->setHelp(<<<'EOF'
                 The <info>%command.name%</info> retries message in the failure transport.
 
-                    <info>php %command.full_name%</info>
+                    <info>%command.invocation%</info>
 
                 The command will interactively ask if each message should be retried,
                 discarded or skipped.
@@ -77,11 +91,29 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
                 Some transports support retrying a specific message id, which comes
                 from the <info>messenger:failed:show</info> command.
 
-                    <info>php %command.full_name% {id}</info>
+                    <info>%command.invocation% {id}</info>
 
                 Or pass multiple ids at once to process multiple messages:
 
-                <info>php %command.full_name% {id1} {id2} {id3}</info>
+                <info>%command.invocation% {id1} {id2} {id3}</info>
+
+                Add "--redispatch" to send selected messages through the bus again, allowing
+                their configured transport to process them instead of this command:
+
+                    <info>%command.invocation% {id1} {id2} --force --redispatch</info>
+
+                Instead of ids, messages can be selected by class name, by failure time, or by both:
+
+                    <info>%command.invocation% --class-filter='App\Message\SendEmail'</info>
+                    <info>%command.invocation% --failed-after='-1 hour'</info>
+                    <info>%command.invocation% --failed-after='2024-05-01 08:00' --failed-before='2024-05-01 09:30'</info>
+
+                The "--failed-after" and "--failed-before" options accept any expression supported by
+                DateTimeImmutable and both bounds are inclusive. The failure time comes from the message
+                history, so messages that were never redelivered are never selected by these options.
+
+                Filters cannot be combined with message ids. Add "--force" to retry every matching message
+                without being asked about each of them.
 
                 EOF
             )
@@ -97,7 +129,11 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $this->eventDispatcher->addSubscriber(new StopWorkerOnMessageLimitListener(1));
+        $ids = $input->getArgument('id');
+        $filter = $this->getFilter($input, (bool) $ids);
+
+        $this->scopedDispatcher = new ScopedEventDispatcher($this->eventDispatcher);
+        $this->scopedDispatcher->addSubscriber(new StopWorkerOnMessageLimitListener(1));
 
         $io = new SymfonyStyle($input, $output);
         $errorIo = $io->getErrorStyle();
@@ -115,26 +151,41 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
         }
         $failureTransportName = self::DEFAULT_TRANSPORT_OPTION === $failureTransportName ? $this->getGlobalFailureReceiverName() : $failureTransportName;
 
-        $receiver = $this->getReceiver($failureTransportName);
-        $this->printPendingMessagesMessage($receiver, $io);
+        $this->printPendingMessagesMessage($failureTransportName, $io);
 
-        $io->writeln(\sprintf('To retry all the messages, run <comment>messenger:consume %s</comment>', $failureTransportName));
+        $io->writeln(\sprintf('To retry all the messages, run <comment>%s %s</comment>', CommandInvocation::formatEscaped('messenger:consume'), OutputFormatter::escape((string) $failureTransportName)));
 
         $shouldForce = $input->getOption('force');
-        $ids = $input->getArgument('id');
-        if (0 === \count($ids)) {
+        $shouldRedispatch = $input->getOption('redispatch');
+
+        if (!$filter->isEmpty()) {
+            if (!$this->repository->supportsListing($failureTransportName)) {
+                throw new RuntimeException(\sprintf('The "%s" receiver does not support filtering messages.', $failureTransportName));
+            }
+
+            $ids = [];
+            foreach ($this->repository->all($failureTransportName, $filter) as $envelope) {
+                $ids[] = FailedMessageRepository::getMessageId($envelope);
+            }
+
+            if (!$ids) {
+                throw new RuntimeException('No failed messages were found with this filter.');
+            }
+        }
+
+        if (!$ids) {
             if (!$input->isInteractive()) {
                 throw new RuntimeException('Message id must be passed when in non-interactive mode.');
             }
 
-            $this->runInteractive($failureTransportName, $io, $errorIo, $shouldForce);
+            $this->runInteractive($failureTransportName, $io, $errorIo, $shouldForce, $shouldRedispatch);
 
             return 0;
         }
 
-        $this->retrySpecificIds($failureTransportName, $ids, $io, $errorIo, $shouldForce);
+        $this->retrySpecificIds($failureTransportName, $ids, $io, $errorIo, $shouldForce, $shouldRedispatch);
 
-        if (!$this->shouldStop) {
+        if (!$this->shouldStop && !$this->redispatchFailed) {
             $io->success('All done!');
         }
 
@@ -149,6 +200,10 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
     public function handleSignal(int $signal, int|false $previousExitCode = 0): int|false
     {
         if (!$this->worker) {
+            if (\SIGALRM !== $signal) {
+                $this->shouldStop = true;
+            }
+
             return false;
         }
 
@@ -160,6 +215,12 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
             return false;
         }
 
+        if ($this->shouldStop && \SIGINT === $signal) {
+            $this->logger?->info('Received signal {signal} again, forcing exit.', ['signal' => $signal, 'transport_names' => $this->worker->getMetadata()->getTransportNames()]);
+
+            return 0 === $previousExitCode ? 128 + $signal : $previousExitCode;
+        }
+
         $this->logger?->info('Received signal {signal}.', ['signal' => $signal, 'transport_names' => $this->worker->getMetadata()->getTransportNames()]);
 
         $this->worker->stop();
@@ -168,9 +229,9 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
         return $this->forceExit ? 0 : false;
     }
 
-    private function runInteractive(string $failureTransportName, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce): void
+    private function runInteractive(string $failureTransportName, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldRedispatch): void
     {
-        $receiver = $this->failureTransports->get($failureTransportName);
+        $receiver = $this->repository->getReceiver($failureTransportName);
         $count = 0;
         if ($receiver instanceof ListableReceiverInterface) {
             // for listable receivers, find the messages one-by-one
@@ -180,14 +241,9 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
             // handling the message
             while (!$this->shouldStop) {
                 $envelopes = [];
-                $this->phpSerializer?->acceptPhpIncompleteClass();
-                try {
-                    foreach ($receiver->all(1) as $envelope) {
-                        ++$count;
-                        $envelopes[] = $envelope;
-                    }
-                } finally {
-                    $this->phpSerializer?->rejectPhpIncompleteClass();
+                foreach ($this->repository->all($failureTransportName, limit: 1) as $envelope) {
+                    ++$count;
+                    $envelopes[] = $envelope;
                 }
 
                 // break the loop if all messages are consumed
@@ -195,23 +251,23 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
                     break;
                 }
 
-                $this->retrySpecificEnvelopes($envelopes, $failureTransportName, $io, $errorIo, $shouldForce);
+                $this->retrySpecificEnvelopes($envelopes, $failureTransportName, $io, $errorIo, $shouldForce, $shouldRedispatch);
             }
         } else {
             // get() and ask messages one-by-one
-            $count = $this->runWorker($failureTransportName, $receiver, $io, $errorIo, $shouldForce);
+            $count = $this->runWorker($failureTransportName, $receiver, $io, $errorIo, $shouldForce, $shouldRedispatch);
         }
 
         // avoid success message if nothing was processed
-        if (1 <= $count && !$this->shouldStop) {
+        if (1 <= $count && !$this->shouldStop && !$this->redispatchFailed) {
             $io->success('All failed messages have been handled or removed!');
         }
     }
 
-    private function runWorker(string $failureTransportName, ReceiverInterface $receiver, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce): int
+    private function runWorker(string $failureTransportName, ReceiverInterface $receiver, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldRedispatch): int
     {
         $count = 0;
-        $listener = function (WorkerMessageReceivedEvent $messageReceivedEvent) use ($failureTransportName, $io, $errorIo, $receiver, $shouldForce, &$count) {
+        $listener = function (WorkerMessageReceivedEvent $messageReceivedEvent) use ($failureTransportName, $io, $errorIo, $receiver, $shouldForce, $shouldRedispatch, &$count) {
             ++$count;
             $envelope = $messageReceivedEvent->getEnvelope();
 
@@ -226,56 +282,75 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
             }
 
             if ($shouldHandle) {
+                if ($shouldRedispatch) {
+                    $messageReceivedEvent->shouldHandle(false);
+
+                    try {
+                        $this->messageBus->dispatch(FailedMessageRepository::prepareForRedispatch($envelope));
+                    } catch (\Throwable $e) {
+                        // the message is left on the failure transport so that
+                        // it can be redispatched once the cause is fixed
+                        $this->redispatchFailed = true;
+                        $errorIo->error(\sprintf('The message could not be redispatched and was kept in the failure transport: %s', $e->getMessage()));
+
+                        return;
+                    }
+
+                    // ack the original envelope: the failure transport needs the
+                    // stamps that were stripped from the redispatched one
+                    $receiver->ack($envelope);
+                }
+
                 return;
             }
 
             if ('skip' === $choice) {
-                $this->eventDispatcher->dispatch(new WorkerMessageSkipEvent($envelope, $envelope->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName() ?? $failureTransportName));
+                // the worker adds the ReceivedStamp after this listener: without a TrustStamp, the message would look dispatched in this process
+                $skipped = $envelope->last(TrustStamp::class) ? $envelope : $envelope->with(TrustStamp::untrusted());
+                $this->scopedDispatcher->dispatch(new WorkerMessageSkipEvent($skipped, $envelope->last(SentToFailureTransportStamp::class)?->getOriginalReceiverName() ?? $failureTransportName));
             }
 
             $messageReceivedEvent->shouldHandle(false);
             $receiver->reject($envelope);
         };
-        $this->eventDispatcher->addListener(WorkerMessageReceivedEvent::class, $listener);
+        $this->scopedDispatcher->addListener(WorkerMessageReceivedEvent::class, $listener);
 
         $this->worker = new Worker(
             [$failureTransportName => $receiver],
             $this->messageBus,
-            $this->eventDispatcher,
+            $this->scopedDispatcher,
             $this->logger
         );
+        if ($this->shouldStop) {
+            $this->worker->stop();
+        }
 
         try {
             $this->worker->run();
         } finally {
             $this->worker = null;
-            $this->eventDispatcher->removeListener(WorkerMessageReceivedEvent::class, $listener);
+            $this->scopedDispatcher->removeListener(WorkerMessageReceivedEvent::class, $listener);
         }
 
         return $count;
     }
 
-    private function retrySpecificIds(string $failureTransportName, array $ids, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce): void
+    private function retrySpecificIds(string $failureTransportName, array $ids, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldRedispatch): void
     {
-        $receiver = $this->getReceiver($failureTransportName);
+        $receiver = $this->repository->getReceiver($failureTransportName);
 
         if (!$receiver instanceof ListableReceiverInterface) {
             throw new RuntimeException(\sprintf('The "%s" receiver does not support retrying messages by id.', $failureTransportName));
         }
 
         foreach ($ids as $id) {
-            $this->phpSerializer?->acceptPhpIncompleteClass();
-            try {
-                $envelope = $receiver->find($id);
-            } finally {
-                $this->phpSerializer?->rejectPhpIncompleteClass();
-            }
+            $envelope = $this->repository->find($id, $failureTransportName);
             if (null === $envelope) {
                 throw new RuntimeException(\sprintf('The message "%s" was not found.', $id));
             }
 
             $singleReceiver = new SingleMessageReceiver($receiver, $envelope);
-            $this->runWorker($failureTransportName, $singleReceiver, $io, $errorIo, $shouldForce);
+            $this->runWorker($failureTransportName, $singleReceiver, $io, $errorIo, $shouldForce, $shouldRedispatch);
 
             if ($this->shouldStop) {
                 break;
@@ -283,13 +358,13 @@ class FailedMessagesRetryCommand extends AbstractFailedMessagesCommand implement
         }
     }
 
-    private function retrySpecificEnvelopes(array $envelopes, string $failureTransportName, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce): void
+    private function retrySpecificEnvelopes(array $envelopes, string $failureTransportName, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldRedispatch): void
     {
-        $receiver = $this->getReceiver($failureTransportName);
+        $receiver = $this->repository->getReceiver($failureTransportName);
 
         foreach ($envelopes as $envelope) {
             $singleReceiver = new SingleMessageReceiver($receiver, $envelope);
-            $this->runWorker($failureTransportName, $singleReceiver, $io, $errorIo, $shouldForce);
+            $this->runWorker($failureTransportName, $singleReceiver, $io, $errorIo, $shouldForce, $shouldRedispatch);
 
             if ($this->shouldStop) {
                 break;

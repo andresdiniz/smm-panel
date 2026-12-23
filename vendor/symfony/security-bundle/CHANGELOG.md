@@ -1,6 +1,61 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Resolve env vars at compile time in bundle options used to build the container
+ * Default the `audience` of the `oidc` and `oauth2` token handlers to the `resource` of `resource_metadata` when it is a URL; with `oauth2`, `aud` then becomes a mandatory claim of the introspection response
+ * Add the `entry_point_path` firewall option, redirecting anonymous users to a path or a route when they need to authenticate
+ * Retain the referer after failed authentication when `use_referer` is enabled
+ * Default the `cost`, `time_cost` and `memory_cost` options of password hashers to the lowest values bcrypt and argon2 accept when `framework.test` is enabled
+ * Default the `issuers` option of the `oidc` token handler to the issuers announced by the discovery documents when `discovery` is set
+ * Add the `cache.security.discovery` and `cache.security` cache pools, which `oidc_login`, the `dpop` option and the `oauth2` token handler use instead of `cache.app`
+ * Default the `discovery.cache.id` option of the `oidc` and `oidc_user_info` token handlers to the `cache.security.discovery` pool
+ * Make `KernelBrowser::loginUser()` work on the stateless firewalls that use the `access_token` authenticator
+ * Compile the expressions of `access_control` rules and of `#[IsGranted]` and `#[IsCsrfTokenValid]` attributes when warming up the cache
+ * Deprecate the `ExpressionCacheWarmer` class
+ * Add the `dpop` option to the `access_token` authenticator, to accept only the access tokens bound to a key the request proves it holds (RFC 9449)
+ * Deprecate the `Symfony\Component\Security\Http\Firewall` autowiring alias
+ * Add the `user_checker_on_refresh` firewall option, running its user checker again when the user is refreshed from the session
+ * Deprecate passing an event dispatcher as the 2nd argument of `FirewallListener::__construct()`, which now takes the logout URL generator there
+ * Add the `re_authentication_entry_point` firewall option, naming an authenticator of the firewall or a `ReAuthenticationEntryPointInterface` service to start when a denied vote requests a re-authentication
+ * Add the `recent_authentication_lifetime` and `very_recent_authentication_lifetime` options, the number of seconds an interactive authentication keeps granting `IS_AUTHENTICATED_RECENTLY` and `IS_AUTHENTICATED_VERY_RECENTLY`
+ * Add the `security.expression_language_provider` service to evaluate the security functions outside of authorization expressions
+ * Add the `debug:roles` command to inspect the role hierarchy, as text or as a Mermaid flowchart with `--format=mermaid`
+ * Deprecate the `debug:security:role-hierarchy` command, use `debug:roles --format=mermaid` instead
+ * Add `allowed_time_drift` option to the OIDC token handler configuration
+ * Default the `algorithms` option of the `oidc` token handler to `RS256`
+ * Require OAuth2 scopes of the access token with an `OAUTH2_SCOPE(...)` attribute, and answer a denial with the RFC 6750 `insufficient_scope` challenge
+ * Add the `http_client`, `issuer`, `audience`, `claim`, `allowed_time_drift`, `cache` and `response_signature` options to the `oauth2` token handler
+ * Allow disabling the redirection on successful logout by passing `null` to the `target` option
+ * Deprecate the `remember_me` option of the `form_login`, `json_login`, `login_link`, and `access_token` authenticators, as it has no effect
+ * Add the `ldap_users_only` option to the LDAP authenticators, to bind only `LdapUser` instances against the LDAP server
+ * Show the deauthentication reason and the responsible user providers in the security profiler panel
+ * Serve the CSRF token id of a firewall through the `csrf_token_manager` it configures, so that `csrf_token()` mints tokens the firewall accepts
+ * Add `path`, `enable_csrf`, `csrf_token_id`, `csrf_parameter` and `csrf_token_manager` options to the `switch_user` firewall configuration to restrict user switching to a dedicated (POST-only) route protected by a CSRF token
+ * Deprecate configuring an access control rule with many `roles`, use `allow_if` or role hierarchy instead
+ * Deprecate configuring both an access control rule `allow_if` and `roles`, update `allow_if` instead
+ * Add support for decorating custom authentication failure and success handlers
+ * Add role hierarchy graph to the profiler security panel
+ * Add the `oidc_login` authenticator for the OpenID Connect Authorization Code Flow, and the `oidc` user provider for the users it builds from the OIDC claims
+ * Allow passing a null user to `Security::isGrantedForUser()` and `Security::getAccessDecisionForUser()` to check guest permissions
+ * Show why an authenticator did not support the request in the security profiler panel
+ * Add the `enforce_at_jwt_type` option to the `oidc` token handler to reject the tokens whose `typ` header is not `at+jwt` (RFC 9068)
+ * Deprecate not setting the `enforce_at_jwt_type` option of the `oidc` token handler, it will default to `true` in 9.0
+ * Add the `resource_metadata` option to the `access_token` authenticator to serve the RFC 9728 protected resource metadata of the firewall
+ * Pick an authenticator implementing `FallbackAuthenticationEntryPointInterface` as the firewall entry point only when no other authenticator provides one
+ * Allow a list of identifiers in the `audience` option of the `oidc` token handler
+ * Add the `check_issuer` option to the `discovery` of the `oidc` token handler, to require the discovery document of each `base_uri` to announce the expected issuer
+ * Accept a list of secrets in the `secret` option of the `remember_me` and `login_link` authenticators to rotate them
+ * Sort firewall listeners with the `before` and `after` constraints of `#[FirewallListenerOrder]`
+ * Make login links and signed remember-me cookies expire according to the `clock` service
+ * Add the `security.route_loader` service to load the routes of all firewalls with a single import
+ * Deprecate the `security.route_loader.logout` service, use `security.route_loader` instead
+ * Make logins with an unknown username cost one password hash, like logins with a wrong password, unless `expose_security_errors` is `all`
+ * Make logins rejected by the user checker cost one password hash when `expose_security_errors` is `none`
+ * Make LDAP logins cost one password hash on firewalls that use `ldap_users_only`, like the logins checked by the password hasher
+
 8.1
 ---
 

@@ -36,6 +36,7 @@ class OidcUserInfoTokenHandlerFactory implements TokenHandlerFactoryInterface
         }
 
         $tokenHandlerDefinition = $container->setDefinition($id, new ChildDefinition('security.access_token_handler.oidc_user_info'))
+            ->setLazy(true)
             ->replaceArgument(0, $clientDefinition)
             ->replaceArgument(2, $config['claim']);
 
@@ -51,6 +52,8 @@ class OidcUserInfoTokenHandlerFactory implements TokenHandlerFactoryInterface
                     "$id.oidc_configuration",
                 ]
             );
+
+            $tokenHandlerDefinition->addTag('kernel.reset', ['method' => 'reset', 'on_invalid' => 'ignore']);
         }
     }
 
@@ -77,10 +80,12 @@ class OidcUserInfoTokenHandlerFactory implements TokenHandlerFactoryInterface
                         ->info('Enable the OIDC discovery.')
                         ->children()
                             ->arrayNode('cache')
+                                ->addDefaultsIfNotSet()
                                 ->children()
                                     ->scalarNode('id')
+                                        ->resolvesAtCompileTime()
                                         ->info('Cache service id to use to cache the OIDC discovery configuration.')
-                                        ->isRequired()
+                                        ->defaultValue('cache.security.discovery')
                                         ->cannotBeEmpty()
                                     ->end()
                                 ->end()
@@ -93,6 +98,7 @@ class OidcUserInfoTokenHandlerFactory implements TokenHandlerFactoryInterface
                         ->cannotBeEmpty()
                     ->end()
                     ->scalarNode('client')
+                        ->resolvesAtCompileTime()
                         ->info('HttpClient service id to use to call the OIDC server.')
                     ->end()
                 ->end()

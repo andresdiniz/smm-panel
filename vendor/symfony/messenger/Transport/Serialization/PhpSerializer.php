@@ -44,7 +44,7 @@ class PhpSerializer implements SerializerInterface, MessageTypeAwareSerializerIn
 
     public function decode(array $encodedEnvelope): Envelope
     {
-        if (empty($encodedEnvelope['body'])) {
+        if (!\is_string($encodedEnvelope['body'] ?? null) || '' === $encodedEnvelope['body']) {
             return MessageDecodingFailedException::wrap($encodedEnvelope, 'Encoded envelope should have at least a "body", or maybe you should implement your own serializer.');
         }
 
@@ -74,6 +74,12 @@ class PhpSerializer implements SerializerInterface, MessageTypeAwareSerializerIn
             $envelope = $envelope->withoutStampsOfType(NonSendableStampInterface::class);
 
             if ($envelope->getMessage() instanceof \__PHP_Incomplete_Class) {
+                // a missing class makes unserialize() throw unless incomplete classes are accepted, so the body itself names this class,
+                // and serialize() would write the message back under the class held by its "__PHP_Incomplete_Class_Name" property
+                if (!$this->acceptPhpIncompleteClass) {
+                    throw new InvalidArgumentException('The message cannot be an instance of "__PHP_Incomplete_Class".');
+                }
+
                 $envelope = $envelope->with(new MessageDecodingFailedStamp());
             }
         } catch (\Throwable $e) {
@@ -83,8 +89,15 @@ class PhpSerializer implements SerializerInterface, MessageTypeAwareSerializerIn
         return $envelope;
     }
 
-    public function getMessageType(array $encodedEnvelope): ?string
+    /**
+     * @deprecated since Symfony 8.2, as SigningSerializer reads no message type when it signs every message
+     */
+    public function getMessageType(array $encodedEnvelope /* , bool $triggerDeprecation = true */): ?string
     {
+        if (\func_num_args() < 2 || func_get_arg(1)) {
+            trigger_deprecation('symfony/messenger', '8.2', 'The "%s()" method is deprecated, "%s" does not need it when it signs every message.', __METHOD__, SigningSerializer::class);
+        }
+
         if (!\is_string($body = $encodedEnvelope['body'] ?? null) || '' === $body) {
             return null;
         }

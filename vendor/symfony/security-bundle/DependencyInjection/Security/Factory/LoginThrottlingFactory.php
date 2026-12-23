@@ -52,12 +52,12 @@ class LoginThrottlingFactory implements AuthenticatorFactoryInterface
     {
         $builder
             ->children()
-                ->scalarNode('limiter')->info(\sprintf('A service id implementing "%s".', RequestRateLimiterInterface::class))->end()
-                ->integerNode('max_attempts')->defaultValue(5)->end()
+                ->scalarNode('limiter')->resolvesAtCompileTime()->info(\sprintf('A service id implementing "%s".', RequestRateLimiterInterface::class))->end()
+                ->integerNode('max_attempts')->resolvesAtCompileTime()->defaultValue(5)->end()
                 ->scalarNode('interval')->defaultValue('1 minute')->end()
-                ->scalarNode('lock_factory')->info('The service ID of the lock factory used by the login rate limiter ("auto" to use the default one when the Lock component is configured, or null to disable locking).')->defaultValue('auto')->end()
-                ->stringNode('cache_pool')->info('The cache pool to use for storing the limiter state')->defaultValue('cache.rate_limiter')->end()
-                ->stringNode('storage_service')->info('The service ID of a custom storage implementation, this precedes any configured "cache_pool"')->defaultNull()->end()
+                ->scalarNode('lock_factory')->resolvesAtCompileTime()->info('The service ID of the lock factory used by the login rate limiter ("auto" to use the default one when the Lock component is configured, or null to disable locking).')->defaultValue('auto')->end()
+                ->stringNode('cache_pool')->resolvesAtCompileTime()->info('The cache pool to use for storing the limiter state')->defaultValue('cache.rate_limiter')->end()
+                ->stringNode('storage_service')->resolvesAtCompileTime()->info('The service ID of a custom storage implementation, this precedes any configured "cache_pool"')->defaultNull()->end()
             ->end();
     }
 
@@ -98,6 +98,7 @@ class LoginThrottlingFactory implements AuthenticatorFactoryInterface
         $container
             ->setDefinition('security.listener.login_throttling.'.$firewallName, new ChildDefinition('security.listener.login_throttling'))
             ->replaceArgument(1, new Reference($config['limiter']))
+            ->replaceArgument(2, $config['limiter'])
             ->addTag('kernel.event_subscriber', ['dispatcher' => 'security.event_dispatcher.'.$firewallName]);
 
         return [];

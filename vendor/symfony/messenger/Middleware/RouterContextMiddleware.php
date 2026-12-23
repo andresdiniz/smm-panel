@@ -33,6 +33,15 @@ class RouterContextMiddleware implements MiddlewareInterface
         $context = $this->router->getContext();
 
         if (!$envelope->last(ConsumedByWorkerStamp::class) || !$contextStamp = $envelope->last(RouterContextStamp::class)) {
+            $parameters = [];
+            foreach ($context->getParameters() as $name => $value) {
+                if ($value instanceof \Stringable) {
+                    $parameters[$name] = (string) $value;
+                } elseif (null === $value || \is_scalar($value)) {
+                    $parameters[$name] = $value;
+                }
+            }
+
             $envelope = $envelope->with(new RouterContextStamp(
                 $context->getBaseUrl(),
                 $context->getMethod(),
@@ -41,45 +50,24 @@ class RouterContextMiddleware implements MiddlewareInterface
                 $context->getHttpPort(),
                 $context->getHttpsPort(),
                 $context->getPathInfo(),
-                $context->getQueryString()
+                $context->getQueryString(),
+                $parameters,
             ));
 
             return $stack->next()->handle($envelope, $stack);
         }
 
-        $currentBaseUrl = $context->getBaseUrl();
-        $currentMethod = $context->getMethod();
-        $currentHost = $context->getHost();
-        $currentScheme = $context->getScheme();
-        $currentHttpPort = $context->getHttpPort();
-        $currentHttpsPort = $context->getHttpsPort();
-        $currentPathInfo = $context->getPathInfo();
-        $currentQueryString = $context->getQueryString();
-
-        $context
-            ->setBaseUrl($contextStamp->getBaseUrl())
-            ->setMethod($contextStamp->getMethod())
-            ->setHost($contextStamp->getHost())
-            ->setScheme($contextStamp->getScheme())
-            ->setHttpPort($contextStamp->getHttpPort())
-            ->setHttpsPort($contextStamp->getHttpsPort())
-            ->setPathInfo($contextStamp->getPathInfo())
-            ->setQueryString($contextStamp->getQueryString())
-        ;
-
-        try {
-            return $stack->next()->handle($envelope, $stack);
-        } finally {
-            $context
-                ->setBaseUrl($currentBaseUrl)
-                ->setMethod($currentMethod)
-                ->setHost($currentHost)
-                ->setScheme($currentScheme)
-                ->setHttpPort($currentHttpPort)
-                ->setHttpsPort($currentHttpsPort)
-                ->setPathInfo($currentPathInfo)
-                ->setQueryString($currentQueryString)
-            ;
-        }
+        return $context->runWith(
+            static fn () => $stack->next()->handle($envelope, $stack),
+            baseUrl: $contextStamp->getBaseUrl(),
+            method: $contextStamp->getMethod(),
+            host: $contextStamp->getHost(),
+            scheme: $contextStamp->getScheme(),
+            httpPort: $contextStamp->getHttpPort(),
+            httpsPort: $contextStamp->getHttpsPort(),
+            pathInfo: $contextStamp->getPathInfo(),
+            queryString: $contextStamp->getQueryString(),
+            parameters: array_replace($context->getParameters(), $contextStamp->getParameters()),
+        );
     }
 }

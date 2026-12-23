@@ -13,6 +13,7 @@ namespace Symfony\Component\AssetMapper\ImportMap;
 
 use Psr\Link\EvolvableLinkProviderInterface;
 use Symfony\Component\Asset\Packages;
+use Symfony\Component\Console\Helper\CommandInvocation;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\WebLink\EventListener\AddLinkHeaderListener;
@@ -33,6 +34,9 @@ class ImportMapRenderer
 
     private const LOADER_JSON = 'export default (async()=>await(await fetch(`%s`)).json())()';
     private const LOADER_CSS = 'document.head.appendChild(Object.assign(document.createElement(`link`),{rel:`stylesheet`,href:`%s`}))';
+    private const LOADER_CSS_WITH_INTEGRITY = 'document.head.appendChild(Object.assign(document.createElement(`link`),{rel:`stylesheet`,href:`%s`,integrity:`%s`,crossOrigin:`anonymous`}))';
+
+    private array $rendered = [];
 
     public function __construct(
         private readonly ImportMapGenerator $importMapGenerator,
@@ -48,11 +52,14 @@ class ImportMapRenderer
     {
         $entryPoint = (array) $entryPoint;
 
-        $importMapData = $this->importMapGenerator->getImportMapData($entryPoint);
+        $importMapData = $this->importMapGenerator->getImportMapData($entryPoint, $this->polyfillImportName ?: null);
         $importMap = [];
+        $integrity = [];
         $modulePreloads = [];
         $webLinks = [];
         $polyfillPath = null;
+        $polyfillIntegrity = null;
+        $styleIntegrity = [];
         foreach ($importMapData as $importName => $data) {
             $path = $data['path'];
 
@@ -64,6 +71,7 @@ class ImportMapRenderer
             // if this represents the polyfill, hide it from the import map
             if ($importName === $this->polyfillImportName) {
                 $polyfillPath = $path;
+                $polyfillIntegrity = $data['integrity'] ?? null;
                 continue;
             }
 
@@ -80,31 +88,54 @@ class ImportMapRenderer
                 }
             } elseif ('css' !== $data['type']) {
                 $importMap[$importName] = $path;
+                if (isset($data['integrity'])) {
+                    $integrity[$path] = $data['integrity'];
+                }
                 if ($preload) {
-                    $modulePreloads[$path] = $path;
+                    $modulePreloads[$path] = $data['integrity'] ?? null;
                 }
             } elseif ($preload) {
                 $webLinks[$path] = 'style';
+                $styleIntegrity[$path] = $data['integrity'] ?? null;
                 // importmap entry is a noop
                 $importMap[$importName] = 'data:application/javascript,';
+            } elseif (isset($data['integrity'])) {
+                $importMap[$importName] = $this->createLoaderUrl(self::LOADER_CSS_WITH_INTEGRITY, $path, $data['integrity']);
             } else {
                 $importMap[$importName] = $this->createLoaderUrl(self::LOADER_CSS, $path);
             }
         }
 
+        // the HTML only depends on these values, so it can be reused when they did not change
+        $inputs = [$entryPoint, $attributes, $importMap, $integrity, $modulePreloads, $webLinks, $styleIntegrity, $polyfillPath, $polyfillIntegrity];
+        $renderKey = implode("\n", $entryPoint);
+
+        if (($this->rendered[$renderKey][0] ?? null) === $inputs) {
+            if (class_exists(AddLinkHeaderListener::class) && $request = $this->requestStack?->getCurrentRequest()) {
+                $this->addWebLinkPreloads($request, $webLinks, $styleIntegrity);
+            }
+
+            return $this->rendered[$renderKey][1];
+        }
+
         $output = '';
         foreach ($webLinks as $url => $as) {
             if ('style' === $as) {
-                $output .= "\n<link rel=\"stylesheet\" href=\"{$this->escapeAttributeValue($url)}\">";
+                $styleAttributes = isset($styleIntegrity[$url]) ? " integrity=\"{$this->escapeAttributeValue($styleIntegrity[$url])}\" crossorigin=\"anonymous\"" : '';
+                $output .= "\n<link rel=\"stylesheet\" href=\"{$this->escapeAttributeValue($url)}\"$styleAttributes>";
             }
         }
 
         if (class_exists(AddLinkHeaderListener::class) && $request = $this->requestStack?->getCurrentRequest()) {
-            $this->addWebLinkPreloads($request, $webLinks);
+            $this->addWebLinkPreloads($request, $webLinks, $styleIntegrity);
         }
 
         $scriptAttributes = $attributes || $this->scriptAttributes ? ' '.$this->createAttributesString($attributes) : '';
-        $importMapJson = json_encode(['imports' => $importMap ?: new \stdClass()], \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_HEX_TAG);
+        $importMapConfig = ['imports' => $importMap ?: new \stdClass()];
+        if ($integrity) {
+            $importMapConfig['integrity'] = $integrity;
+        }
+        $importMapJson = json_encode($importMapConfig, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_HEX_TAG);
         $output .= <<<HTML
 
             <script type="importmap"$scriptAttributes>
@@ -114,7 +145,9 @@ class ImportMapRenderer
 
         if (false !== $this->polyfillImportName && null === $polyfillPath) {
             if ('es-module-shims' !== $this->polyfillImportName) {
-                throw new \InvalidArgumentException(\sprintf('The JavaScript module polyfill was not found in your import map. Either disable the polyfill or run "php bin/console importmap:require "%s"" to install it.', $this->polyfillImportName));
+                $command = class_exists(CommandInvocation::class) ? CommandInvocation::format('importmap:require', 'bin/console') : 'importmap:require';
+
+                throw new \InvalidArgumentException(\sprintf('The JavaScript module polyfill was not found in your import map. Either disable the polyfill or run "%s "%s"" to install it.', $command, $this->polyfillImportName));
             }
 
             // a fallback for the default polyfill in case it's not in the importmap
@@ -125,6 +158,10 @@ class ImportMapRenderer
             $polyfillAttributes = $attributes + $this->scriptAttributes;
 
             // Add security attributes for the default polyfill hosted on jspm.io
+            if (null !== $polyfillIntegrity) {
+                $polyfillAttributes = ['crossorigin' => $polyfillAttributes['crossorigin'] ?? 'anonymous', 'integrity' => $polyfillIntegrity] + $polyfillAttributes;
+            }
+
             if (self::DEFAULT_ES_MODULE_SHIMS_POLYFILL_URL === $polyfillPath) {
                 $polyfillAttributes = [
                     'crossorigin' => 'anonymous',
@@ -151,13 +188,14 @@ class ImportMapRenderer
                 HTML;
         }
 
-        foreach ($modulePreloads as $url) {
+        foreach ($modulePreloads as $url => $integrity) {
             $url = $this->escapeAttributeValue($url);
+            $integrity = null === $integrity ? '' : ' integrity="'.$this->escapeAttributeValue($integrity).'"';
 
-            $output .= "\n<link rel=\"modulepreload\" href=\"$url\">";
+            $output .= "\n<link rel=\"modulepreload\" href=\"$url\"$integrity>";
         }
 
-        if (\count($entryPoint) > 0) {
+        if ($entryPoint) {
             $output .= "\n<script type=\"module\"$scriptAttributes>";
             foreach ($entryPoint as $entryPointName) {
                 $entryPointName = $this->escapeAttributeValue($entryPointName);
@@ -167,12 +205,14 @@ class ImportMapRenderer
             $output .= '</script>';
         }
 
+        $this->rendered[$renderKey] = [$inputs, $output];
+
         return $output;
     }
 
-    private function createLoaderUrl(string $loader, string $path): string
+    private function createLoaderUrl(string $loader, string ...$values): string
     {
-        $loader = \sprintf($loader, addcslashes($path, '\\`$'));
+        $loader = \sprintf($loader, ...array_map(static fn ($value) => addcslashes($value, '\\`$'), $values));
 
         // Polyfills like es-module-shims inline the URL in single-quoted strings without escaping it
         return 'data:application/javascript,'.strtr($loader, ['%' => '%25', '#' => '%23', "'" => '%27', '\\' => '%5C']);
@@ -209,12 +249,14 @@ class ImportMapRenderer
         return $attributeString;
     }
 
-    private function addWebLinkPreloads(Request $request, array $links): void
+    private function addWebLinkPreloads(Request $request, array $links, array $styleIntegrity): void
     {
         foreach ($links as $url => $as) {
             $links[$url] = (new Link('preload', $url))->withAttribute('as', $as);
             if ('fetch' === $as) {
                 $links[$url] = $links[$url]->withAttribute('crossorigin', 'anonymous');
+            } elseif (isset($styleIntegrity[$url])) {
+                $links[$url] = $links[$url]->withAttribute('crossorigin', 'anonymous')->withAttribute('integrity', $styleIntegrity[$url]);
             }
         }
 

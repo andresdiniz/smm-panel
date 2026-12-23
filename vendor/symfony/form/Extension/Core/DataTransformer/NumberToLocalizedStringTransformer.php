@@ -25,6 +25,11 @@ use Symfony\Component\Form\Exception\TransformationFailedException;
  */
 class NumberToLocalizedStringTransformer implements DataTransformerInterface
 {
+    /** @var array<string, \NumberFormatter> */
+    private static array $sharedFormatters = [];
+    /** @var array<class-string, bool> */
+    private static array $canShareFormatters = [];
+
     protected bool $grouping;
     protected int $roundingMode;
 
@@ -48,7 +53,7 @@ class NumberToLocalizedStringTransformer implements DataTransformerInterface
             throw new TransformationFailedException('Expected a numeric.');
         }
 
-        $formatter = $this->getNumberFormatter();
+        $formatter = $this->getSharedNumberFormatter();
         $value = $formatter->format($value);
 
         if (intl_is_failure($formatter->getErrorCode())) {
@@ -69,14 +74,14 @@ class NumberToLocalizedStringTransformer implements DataTransformerInterface
             return null;
         }
 
-        if (\in_array($value, ['NaN', 'NAN', 'nan'], true)) {
-            throw new TransformationFailedException('"NaN" is not a valid number.');
-        }
-
         $position = 0;
-        $formatter = $this->getNumberFormatter();
+        $formatter = $this->getSharedNumberFormatter();
         $groupSep = $formatter->getSymbol(\NumberFormatter::GROUPING_SEPARATOR_SYMBOL);
         $decSep = $formatter->getSymbol(\NumberFormatter::DECIMAL_SEPARATOR_SYMBOL);
+
+        if (false !== mb_stripos($value, $formatter->getSymbol(\NumberFormatter::NAN_SYMBOL))) {
+            throw new TransformationFailedException('"NaN" is not a valid number.');
+        }
 
         if ('.' !== $decSep && (!$this->grouping || '.' !== $groupSep)) {
             $value = str_replace('.', $decSep, $value);
@@ -105,7 +110,8 @@ class NumberToLocalizedStringTransformer implements DataTransformerInterface
             throw new TransformationFailedException($formatter->getErrorMessage(), $formatter->getErrorCode());
         }
 
-        if ($result >= \PHP_INT_MAX || $result <= -\PHP_INT_MAX) {
+        // Without ext-intl, an integer overflow is returned as false or as a clamped integer, not as an error
+        if ((\is_float($result) || !\extension_loaded('intl')) && ($result >= \PHP_INT_MAX || $result <= -\PHP_INT_MAX)) {
             throw new TransformationFailedException('I don\'t have a clear idea what infinity looks like.');
         }
 
@@ -158,11 +164,31 @@ class NumberToLocalizedStringTransformer implements DataTransformerInterface
     }
 
     /**
+     * Returns a formatter shared by the transformers that have the same configuration.
+     *
+     * The formatter is not shared when a child class creates it, so that nothing can change it.
+     */
+    private function getSharedNumberFormatter(): \NumberFormatter
+    {
+        if (!(self::$canShareFormatters[static::class] ??= self::class === (new \ReflectionMethod(static::class, 'getNumberFormatter'))->class)) {
+            return $this->getNumberFormatter();
+        }
+
+        $key = implode("\0", [$this->locale ?? \Locale::getDefault(), $this->scale ?? '', $this->roundingMode, (int) $this->grouping]);
+
+        if (!isset(self::$sharedFormatters[$key]) && \count(self::$sharedFormatters) >= 64) {
+            unset(self::$sharedFormatters[array_key_first(self::$sharedFormatters)]);
+        }
+
+        return self::$sharedFormatters[$key] ??= $this->getNumberFormatter();
+    }
+
+    /**
      * @internal
      */
     protected function castParsedValue(int|float $value): int|float
     {
-        if (\is_int($value) && (($float = (float) $value) < \PHP_INT_MAX) && $value === (int) $float) {
+        if (\is_int($value) && (($float = (float) $value) < \PHP_INT_MAX) && $float > \PHP_INT_MIN && $value === (int) $float) {
             return $float;
         }
 
@@ -181,8 +207,14 @@ class NumberToLocalizedStringTransformer implements DataTransformerInterface
         if (null !== $this->scale) {
             // shift number to maintain the correct scale during rounding
             $roundingCoef = 10 ** $this->scale;
-            // string representation to avoid rounding errors, similar to bcmul()
-            $number = (string) ($number * $roundingCoef);
+
+            // a float has 15 significant digits, so a shifted number of 1e15 or more has no decimals left to round
+            if (abs($number * $roundingCoef) >= 1e15) {
+                return 1 === $roundingCoef ? (int) $number : $number;
+            }
+
+            // keep 15 significant digits to avoid rounding errors, similar to bcmul()
+            $number = (float) \sprintf('%.15H', $number * $roundingCoef);
 
             $number = match ($this->roundingMode) {
                 \NumberFormatter::ROUND_CEILING => ceil($number),

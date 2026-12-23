@@ -182,7 +182,7 @@ class FormFlow extends Form implements FormFlowInterface
     {
         $steps = $this->cursor->getSteps();
 
-        if (false === $targetIndex = array_search($step, $steps)) {
+        if (false === $targetIndex = array_search($step, $steps, true)) {
             throw new InvalidArgumentException(\sprintf('Step "%s" does not exist.', $step));
         }
 
@@ -199,8 +199,10 @@ class FormFlow extends Form implements FormFlowInterface
 
         $data = $this->getData();
 
-        if ($this->config->getStep($step)->isSkipped($data)) {
-            throw new RuntimeException(\sprintf('Cannot move back to step "%s" because it is a skipped step.', $step));
+        $stepNode = $this->cursor->getStepNode($step);
+
+        if ($stepNode->isGroupOrSkipped($data)) {
+            throw new RuntimeException(\sprintf('Cannot move back to step "%s" because it is %s.', $step, $stepNode->isGroup() ? 'a group' : 'a skipped step'));
         }
 
         $this->cursor = $this->cursor->withCurrentStep($step);
@@ -227,7 +229,7 @@ class FormFlow extends Form implements FormFlowInterface
 
             $cursor = $cursor->withCurrentStep($newStep);
 
-            if (!$this->config->getStep($newStep)->isSkipped($data)) {
+            if (!$cursor->getCurrentStepNode()->isGroupOrSkipped($data)) {
                 break;
             }
 
@@ -236,11 +238,9 @@ class FormFlow extends Form implements FormFlowInterface
 
                 if ($this->config->isAutoReset()) {
                     $this->reset();
-
-                    return true;
                 }
 
-                break;
+                return true;
             }
         }
 

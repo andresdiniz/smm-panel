@@ -282,7 +282,8 @@ Disabling Actions
 
 Disabling an action means that it's not displayed in the interface and the user
 can't run the action even if they modify the URL. If they try to do that, they
-will see a "Forbidden Action" exception.
+will see a "Forbidden Action" exception. This applies both to built-in actions
+and to :ref:`custom actions <actions-custom>` that use ``linkToCrudAction()``.
 
 Actions are disabled globally, you cannot disable them per page::
 
@@ -297,6 +298,15 @@ Actions are disabled globally, you cannot disable them per page::
             ->disable(Action::NEW, Action::DELETE)
         ;
     }
+
+.. caution::
+
+    EasyAdmin can't check the URLs of actions that use ``linkToUrl()``, or
+    ``linkToRoute()`` with a route that isn't a custom action of the same CRUD
+    controller. Disabling these actions or setting their permission only hides
+    their buttons. Protect those routes yourself (for example, with the
+    ``#[IsGranted]`` attribute or with the ``access_control`` option of
+    Symfony Security).
 
 Restricting Actions
 -------------------
@@ -1014,6 +1024,12 @@ action levels, and you can override them at the action level as follows:
 * ``[]``: explicitly allow/deny no dashboards;
 * ``[FooDashboard::class, BarDashboard::class, ...]``: allow/deny only these
   specific dashboards.
+
+Each option is inherited on its own. For example, if the class-level attribute
+denies a dashboard, an action that only sets ``allowedDashboards`` with that
+dashboard still inherits the class-level ``deniedDashboards`` and is not
+available in it; set ``deniedDashboards: null`` in that action too to make it
+available.
 
 Now you can link to those admin routes from your main menu to render the actions
 fully integrated into each dashboard::

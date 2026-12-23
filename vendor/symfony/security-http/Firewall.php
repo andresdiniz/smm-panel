@@ -11,13 +11,15 @@
 
 namespace Symfony\Component\Security\Http;
 
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Event\FinishRequestEvent;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Security\Http\Firewall\ExceptionListener;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Firewall uses a FirewallMap to register security listeners for the given
@@ -29,17 +31,24 @@ use Symfony\Component\Security\Http\Firewall\ExceptionListener;
  *
  * @author Fabien Potencier <fabien@symfony.com>
  */
-class Firewall implements EventSubscriberInterface
+class Firewall implements EventSubscriberInterface, ResetInterface
 {
     /**
      * @var \SplObjectStorage<Request, ExceptionListener>
      */
     private \SplObjectStorage $exceptionListeners;
 
+    /**
+     * @param EventDispatcherInterface|null $dispatcher Passing a dispatcher is deprecated since Symfony 8.2
+     */
     public function __construct(
         private FirewallMapInterface $map,
-        private EventDispatcherInterface $dispatcher,
+        ?EventDispatcherInterface $dispatcher = null,
     ) {
+        if (null !== $dispatcher) {
+            trigger_deprecation('symfony/security-http', '8.2', 'Passing an event dispatcher to "%s()" is deprecated, the argument will be removed in 9.0.', __METHOD__);
+        }
+
         $this->exceptionListeners = new \SplObjectStorage();
     }
 
@@ -58,7 +67,6 @@ class Firewall implements EventSubscriberInterface
 
         if (null !== $exceptionListener) {
             $this->exceptionListeners[$event->getRequest()] = $exceptionListener;
-            $exceptionListener->register($this->dispatcher);
         }
 
         // Authentication listeners are pre-sorted by SortFirewallListenersPass
@@ -86,20 +94,28 @@ class Firewall implements EventSubscriberInterface
         $this->callListeners($event, $authenticationListeners());
     }
 
+    public function onKernelException(ExceptionEvent $event): void
+    {
+        foreach ($this->exceptionListeners as $request) {
+            $this->exceptionListeners[$request]->onKernelException($event);
+        }
+    }
+
     public function onKernelFinishRequest(FinishRequestEvent $event): void
     {
-        $request = $event->getRequest();
+        unset($this->exceptionListeners[$event->getRequest()]);
+    }
 
-        if (isset($this->exceptionListeners[$request])) {
-            $this->exceptionListeners[$request]->unregister($this->dispatcher);
-            unset($this->exceptionListeners[$request]);
-        }
+    public function reset(): void
+    {
+        $this->exceptionListeners = new \SplObjectStorage();
     }
 
     public static function getSubscribedEvents(): array
     {
         return [
             KernelEvents::REQUEST => ['onKernelRequest', 8],
+            KernelEvents::EXCEPTION => ['onKernelException', 1],
             KernelEvents::FINISH_REQUEST => 'onKernelFinishRequest',
         ];
     }

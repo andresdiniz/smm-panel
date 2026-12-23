@@ -82,6 +82,71 @@ class ChoiceFormField extends FormField
     }
 
     /**
+     * Selects an option by its visible text content.
+     *
+     * The match is case-sensitive and performed after collapsing ASCII
+     * whitespace sequences in both the input and the option text. The
+     * `label` attribute of <option> elements is not honored; only the
+     * textual content is considered.
+     *
+     * When several options share the same text, the first one wins.
+     * Disabled options remain selectable, mirroring select().
+     *
+     * For `<select multiple>`, an array of texts can be passed to select
+     * several options at once.
+     *
+     * @see self::normalizeWhitespace()
+     *
+     * @throws \LogicException           When the field is not a select
+     * @throws \InvalidArgumentException When no option matches the given text
+     */
+    public function selectByText(string|array $text): void
+    {
+        if ('select' !== $this->type) {
+            throw new \LogicException(\sprintf('You cannot call selectByText() on "%s" as it is not a select (%s).', $this->name, $this->type));
+        }
+
+        $texts = (array) $text;
+        $values = [];
+        $selectedOptions = [];
+        $selectedOption = null;
+        foreach ($texts as $needle) {
+            $selectedOptions[] = $selectedOption = $this->resolveTextToOption($needle);
+            $values[] = $this->options[$selectedOption]['value'];
+        }
+
+        $this->setValue(\is_array($text) ? $values : $values[0]);
+
+        if ($this->multiple) {
+            $this->selectedOptions = $selectedOptions;
+        } else {
+            $this->selectedOption = $selectedOption;
+        }
+    }
+
+    /**
+     * Collapses sequences of HTML5 ASCII whitespace into a single space and trims the result,
+     * the same way Crawler::text() does, so the text passed by the caller matches what a user
+     * sees. Non-ASCII whitespace, e.g. U+00A0 or U+2028, is left untouched.
+     */
+    private static function normalizeWhitespace(string $string): string
+    {
+        return trim(preg_replace("/(?:[ \n\r\t\x0C]{2,}+|[\n\r\t\x0C])/", ' ', $string), " \n\r\t\x0C");
+    }
+
+    private function resolveTextToOption(string $text): int
+    {
+        $needle = self::normalizeWhitespace($text);
+        foreach ($this->options as $i => $option) {
+            if ($option['text'] === $needle) {
+                return $i;
+            }
+        }
+
+        throw new \InvalidArgumentException(\sprintf('Input "%s" has no option with text "%s" (possible texts: "%s").', $this->name, $text, implode('", "', array_column($this->options, 'text'))));
+    }
+
+    /**
      * Ticks a checkbox.
      *
      * @throws \LogicException When the type provided is not correct
@@ -286,7 +351,7 @@ class ChoiceFormField extends FormField
             }
 
             $found = false;
-            foreach ($this->xpath->query('descendant::option', $this->node) as $option) {
+            foreach ($this->xpath->query('descendant::option', $this->node, false) as $option) {
                 $optionValue = $this->buildOptionValue($option);
                 $this->options[] = $optionValue;
 
@@ -324,7 +389,7 @@ class ChoiceFormField extends FormField
     }
 
     /**
-     * Returns option value with associated disabled flag.
+     * Returns option value, normalized text content and disabled flag.
      */
     private function buildOptionValue(\DOMElement $node): array
     {
@@ -332,17 +397,17 @@ class ChoiceFormField extends FormField
 
         $defaultDefaultValue = 'select' === $this->node->nodeName ? '' : 'on';
         $text = $node->nodeValue ?? '';
-        if ('option' === $node->nodeName && !$node->hasAttribute('value')) {
+        if ('option' === $node->nodeName) {
             $text = '';
             $xpath = $node->ownerDocument === $this->node->ownerDocument ? $this->xpath : new \DOMXPath($node->ownerDocument);
-            foreach ($xpath->query('descendant::text()[not(ancestor::*[local-name()="script" and (namespace-uri()="" or namespace-uri()="http://www.w3.org/1999/xhtml" or namespace-uri()="http://www.w3.org/2000/svg")])]', $node) as $textNode) {
+            foreach ($xpath->query('descendant::text()[not(ancestor::*[local-name()="script" and (namespace-uri()="" or namespace-uri()="http://www.w3.org/1999/xhtml" or namespace-uri()="http://www.w3.org/2000/svg")])]', $node, false) as $textNode) {
                 $text .= $textNode->nodeValue;
             }
         }
-        // like browsers, use the option text with ASCII whitespace stripped and collapsed
-        $text = trim(preg_replace('/[ \t\n\f\r]+/', ' ', $text), " \t\n\f\r");
+        $text = self::normalizeWhitespace($text);
         $defaultValue = '' !== $text ? $text : $defaultDefaultValue;
         $option['value'] = $node->hasAttribute('value') ? $node->getAttribute('value') : $defaultValue;
+        $option['text'] = $text;
         $option['disabled'] = $node->hasAttribute('disabled') || ('option' === $node->nodeName && $node->parentNode instanceof \DOMElement && 'optgroup' === $node->parentNode->nodeName && $node->parentNode->hasAttribute('disabled')) || ('input' === $node->nodeName && $this->isInDisabledFieldset($node));
 
         return $option;
@@ -386,8 +451,6 @@ class ChoiceFormField extends FormField
 
     /**
      * Disables the internal validation of the field.
-     *
-     * @internal
      *
      * @return $this
      */

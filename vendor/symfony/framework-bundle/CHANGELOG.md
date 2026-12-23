@@ -1,6 +1,65 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Resolve env vars at compile time in bundle options used to build the container
+ * Make `KernelTestCase` read the `KERNEL_CLASS`, `APP_ENV` and `APP_DEBUG` env vars from `$_SERVER` before `$_ENV`
+ * Set the default locale of the intl extension to `framework.default_locale` when a console command starts, like HTTP requests do
+ * Resolve the env vars of the `framework.disallow_search_engine_index` and `framework.test` options while the container is compiled
+ * Default `framework.session.storage_factory_id` to `session.storage.factory.mock_file` when `framework.test` is `true`
+ * Add `KernelBrowser::sendWebhook()` to post a webhook signed as its `webhook.routing` entry expects
+ * Add `WebhookAssertionsTrait` to `KernelTestCase` to assert on the webhooks sent with the `webhook.transport` service
+ * Make `MailerAssertionsTrait` and `NotificationAssertionsTrait` see the emails and notifications sent during the previous requests of the test client
+ * Add the `kernel.test_state` tag to call a method of a service when a test ends, or to keep a copy of the service before each reset until the test ends
+ * Pass the token of `KernelBrowser::loginUser()` with each request, so that stateless firewalls can read it
+ * Inject the `clock` service into the session `MetadataBag`
+ * Assert each constraint of the DomCrawler and BrowserKit assertions on its own, so that their failure messages describe the failed check instead of dumping the crawler, the response or the client
+ * Add the `expression_language.compiled` tag to decorate an expression language with `CompiledExpressionLanguage`
+ * Register the `lint:expressions` command
+ * Add the `framework.session.isolate_attributes` option to deep-clone the values read from and passed to session attributes
+ * List deprecated aliases in `debug:autowiring` only when the `--all` option is passed
+ * Register the security expression functions on `controller.expression_language`
+ * Add the `configure_container` option to `WebTestCase::createClient()` to configure the container after every kernel reboot
+ * Add an "Inlined" column to `debug:container --env-vars`, telling which env vars are read while the container is compiled
+ * Deprecate `CacheWarmer\AbstractPhpFileCacheWarmer`, `CacheWarmer\CachePoolClearerCacheWarmer` and the five `Command\CachePool*Command` classes, use the ones from the Cache component instead
+ * Deprecate `CacheWarmer\RouterCacheWarmer`, `Command\RouterMatchCommand`, `Routing\AttributeRouteControllerLoader`, `Routing\DelegatingLoader`, `Routing\RedirectableCompiledUrlMatcher`, `Routing\Router` and `Routing\Attribute\AsRoutingConditionService`, use the ones from the Routing component instead
+ * Deprecate `Controller\RedirectController`, use the `redirect_to_route` or `redirect_to` route key instead
+ * Deprecate `Routing\RouteLoaderInterface`, use the `#[AsRouteLoader]` attribute from the Routing component instead
+ * Deprecate `CacheWarmer\TranslationsCacheWarmer`, `Command\TranslationDebugCommand`, `Command\TranslationExtractCommand`, `DependencyInjection\Compiler\TranslationLintCommandPass`, `DependencyInjection\Compiler\TranslationUpdateCommandPass` and `Translation\Translator`, use the ones from the Translation component instead
+ * Deprecate `CacheWarmer\SerializerCacheWarmer`, use the one from the Serializer component instead
+ * Deprecate `CacheWarmer\ValidatorCacheWarmer`, use the one from the Validator component instead
+ * Deprecate `DependencyInjection\Compiler\AssetsContextPass`, use the one from the Asset component instead
+ * Deprecate `DependencyInjection\Compiler\JsonPathPass`, use the one from the JsonPath component instead
+ * Deprecate `Controller\TemplateController`, use the `template` route key instead
+ * Register the bundle each installed component now ships: `AssetBundle`, `AssetMapperBundle`, `CacheBundle`, `HtmlSanitizerBundle`, `HttpClientBundle`, `JsonPathBundle`, `JsonSchemaBundle`, `JsonStreamerBundle`, `KeyManagementBundle`, `LockBundle`, `MailerBundle`, `MessengerBundle`, `MimeBundle`, `NotifierBundle`, `ObjectMapperBundle`, `ProcessBundle`, `PropertyAccessBundle`, `PropertyInfoBundle`, `RateLimiterBundle`, `RemoteEventBundle`, `RouterBundle`, `SchedulerBundle`, `SemaphoreBundle`, `SerializerBundle`, `TranslationBundle`, `TypeInfoBundle`, `UidBundle`, `ValidationBundle`, `WebLinkBundle`, `WebhookBundle` and `WorkflowBundle`
+ * Make every `framework.*` key an alias of the configuration of the bundle that provides it; three are spelled differently at the root: `framework.assets` for `asset`, `framework.translator` for `translation` and `framework.workflows` for `workflow`
+ * Auto-configure the `form.data_class` resource tag for classes with the `#[AsFormType]` attribute
+ * Register `TypeInfoFormTypeGuesser` as the `form.type_guesser.type_info` service
+ * Add the `http_cache.cache_status` option to emit the RFC 9211 `Cache-Status` header
+ * Add the `doctrine.orm.entity` tag to auto-excluded `#[Entity]` and `#[MappedSuperclass]` classes to allow discovering them
+ * Make `lint:yaml` validate the routing, service, serializer and validator mapping files against the schemas of their components, and the files of `config/packages` against the generated `config/schema.json`
+ * Add the `framework.uri_signer.expiration` and `framework.uri_signer.secret` options
+ * Add `--dispatchers` option to `debug:event-dispatcher` command
+ * Deprecate the `framework.ide` config option, use the `SYMFONY_IDE` env var instead
+ * Make the config tree independent from `kernel.debug` and deprecate passing the `$debug` argument to `DependencyInjection\Configuration::__construct()`
+ * Report `.env` variables that the container never uses in `debug:container --env-vars`
+ * Make BrowserKit assertions non-verbose by default
+ * Resolve `debug:config` paths whose keys contain dots, e.g. `debug:config framework options.option.main`
+ * Deprecate the `framework.fragments.hinclude_default_template` config option and the `fragment.renderer.hinclude.global_template` parameter; use ESI or inline rendering, or Symfony UX Turbo, instead
+ * Add the `session:clear` command to remove all sessions from the configured handler
+ * Add `framework.profiler.excluded_paths` and `framework.profiler.excluded_http_codes` to skip profiling requests matching a path or answered with a given HTTP status code
+ * Instantiate on the console only the bundles that override the deprecated `Bundle::registerCommands()` method
+ * Add `MessengerAssertionsTrait` to `KernelTestCase` to assert on and consume the messages of in-memory Messenger transports
+ * Don't use the secrets vault as an env var loader when its directory is in the project but does not exist at build time
+ * Add the `framework.request.serializer` and `framework.response.serializer` options
+ * Add support for the `#[Lock]` attribute on controllers when the Lock component is enabled
+ * Add support for the `map` and `stream` options of the `#[Serialize]` attribute when the ObjectMapper and JsonStreamer components are installed
+ * Register `RateLimitValueResolver` when the rate limiter is enabled
+ * Close the lazy Redis connection of the session handler created from `framework.session.handler_id` when the kernel shuts down
+ * Add the `debug:autoconfiguration` command to list the classes, interfaces and attributes used for autoconfiguration
+
 8.1
 ---
 

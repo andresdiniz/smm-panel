@@ -14,6 +14,7 @@ namespace Symfony\Component\Security\Core\Authorization;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Strategy\AccessDecisionStrategyInterface;
 use Symfony\Component\Security\Core\Authorization\Strategy\AffirmativeStrategy;
+use Symfony\Component\Security\Core\Authorization\Strategy\UnanimousStrategy;
 use Symfony\Component\Security\Core\Authorization\Voter\CacheableVoterInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\TraceableVoter;
 use Symfony\Component\Security\Core\Authorization\Voter\Vote;
@@ -51,6 +52,7 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
 
     /**
      * @param bool $allowMultipleAttributes Whether to allow passing multiple values to the $attributes array
+     *                                      This argument is deprecated since Symfony 8.2 and will be removed in 9.0
      */
     public function decide(TokenInterface $token, array $attributes, mixed $object = null, bool|AccessDecision|null $accessDecision = null, bool $allowMultipleAttributes = false): bool
     {
@@ -59,9 +61,13 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
             $accessDecision = null;
         }
 
-        // Special case for AccessListener, do not remove the right side of the condition before 6.0
-        if (\count($attributes) > 1 && !$allowMultipleAttributes) {
-            throw new InvalidArgumentException(\sprintf('Passing more than one Security attribute to "%s()" is not supported.', __METHOD__));
+        // Special case for AccessListener, which passes all attributes of the matched access_control rule at once
+        if (\count($attributes) > 1) {
+            if (!$allowMultipleAttributes) {
+                throw new InvalidArgumentException(\sprintf('Passing more than one Security attribute to "%s()" is not supported.', __METHOD__));
+            }
+
+            trigger_deprecation('symfony/security-core', '8.2', 'Passing more than one Security attribute to "%s()" is deprecated, pass a single attribute instead. For an "access_control" rule, move the roles to "allow_if" or to the role hierarchy. The "$allowMultipleAttributes" argument will be removed in 9.0.', __METHOD__);
         }
 
         $accessDecision ??= end($this->accessDecisionStack) ?: new AccessDecision();
@@ -84,6 +90,15 @@ final class AccessDecisionManager implements AccessDecisionManagerInterface
      */
     private function collectResults(TokenInterface $token, array $attributes, mixed $object, AccessDecision $accessDecision): \Traversable
     {
+        // Voters are asked about each attribute separately so that the unanimous strategy denies access if any of them is denied
+        if (\count($attributes) > 1 && $this->strategy instanceof UnanimousStrategy) {
+            foreach ($attributes as $attribute) {
+                yield from $this->collectResults($token, [$attribute], $object, $accessDecision);
+            }
+
+            return;
+        }
+
         foreach ($this->getVoters($attributes, $object) as $voter) {
             $vote = new Vote();
             $result = $voter->vote($token, $object, $attributes, $vote);

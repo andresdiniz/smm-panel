@@ -82,7 +82,7 @@ class TestServiceContainerRealRefPass implements CompilerPassInterface
             $container->getDefinition('test.service_container')
                 ->setArgument(2, $renamedIds)
                 ->setArgument(3, $nonSharedServices)
-                ->setArgument(4, $privateServiceIds);
+                ->setArgument(6, $privateServiceIds);
         }
     }
 }

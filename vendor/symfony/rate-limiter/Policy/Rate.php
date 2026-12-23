@@ -33,6 +33,10 @@ final class Rate
         if (TimeUtil::dateIntervalToSeconds($refillTime) < 1) {
             throw new InvalidIntervalException('The refill interval must be at least one second.');
         }
+
+        if ($refillAmount < 1) {
+            throw new \InvalidArgumentException(\sprintf('The refill amount must be a positive integer, "%d" given.', $refillAmount));
+        }
     }
 
     public static function perSecond(int $rate = 1): self
@@ -93,7 +97,7 @@ final class Rate
      */
     public function calculateNextTokenAvailability(): \DateTimeImmutable
     {
-        return (new \DateTimeImmutable())->add($this->refillTime);
+        return \DateTimeImmutable::createFromTimestamp(microtime(true))->setTimezone(new \DateTimeZone(date_default_timezone_get()))->add($this->refillTime);
     }
 
     /**

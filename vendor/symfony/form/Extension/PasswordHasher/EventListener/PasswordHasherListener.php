@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Form\Extension\PasswordHasher\EventListener;
 
+use Symfony\Component\Form\Event\PostValidateEvent;
 use Symfony\Component\Form\Exception\InvalidConfigurationException;
 use Symfony\Component\Form\Extension\Core\Type\RepeatedType;
 use Symfony\Component\Form\FormEvent;
@@ -19,12 +20,13 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * @author Sébastien Alfaiate <s.alfaiate@webarea.fr>
  * @author Gábor Egyed <gabor.egyed@gmail.com>
  */
-class PasswordHasherListener
+class PasswordHasherListener implements ResetInterface
 {
     private array $passwords = [];
 
@@ -35,8 +37,36 @@ class PasswordHasherListener
         $this->propertyAccessor ??= PropertyAccess::createPropertyAccessor();
     }
 
+    public function hashPassword(PostValidateEvent $event): void
+    {
+        if (null === $event->getData() || '' === $event->getData()) {
+            return;
+        }
+
+        $form = $event->getForm();
+
+        $this->assertNotMapped($form);
+
+        if (!$form->getRoot()->isValid()) {
+            return;
+        }
+
+        $user = $this->getUser($form);
+
+        $this->propertyAccessor->setValue(
+            $user,
+            $form->getConfig()->getOption('hash_property_path'),
+            $this->passwordHasher->hashPassword($user, $event->getData())
+        );
+    }
+
+    /**
+     * @deprecated since Symfony 8.2, use hashPassword() instead
+     */
     public function registerPassword(FormEvent $event): void
     {
+        trigger_deprecation('symfony/form', '8.2', 'The "%s()" method is deprecated, use "hashPassword()" instead.', __METHOD__);
+
         if (null === $event->getData() || '' === $event->getData()) {
             return;
         }
@@ -50,6 +80,9 @@ class PasswordHasherListener
         ];
     }
 
+    /**
+     * @deprecated since Symfony 8.2, use hashPassword() instead
+     */
     public function hashPasswords(FormEvent $event): void
     {
         $form = $event->getForm();
@@ -58,8 +91,12 @@ class PasswordHasherListener
             return;
         }
 
+        trigger_deprecation('symfony/form', '8.2', 'The "%s()" method is deprecated, use "hashPassword()" instead.', __METHOD__);
+        $passwords = $this->passwords;
+        $this->passwords = [];
+
         if ($form->isValid()) {
-            foreach ($this->passwords as $password) {
+            foreach ($passwords as $password) {
                 $user = $this->getUser($password['form']);
 
                 $this->propertyAccessor->setValue(
@@ -69,7 +106,10 @@ class PasswordHasherListener
                 );
             }
         }
+    }
 
+    public function reset(): void
+    {
         $this->passwords = [];
     }
 

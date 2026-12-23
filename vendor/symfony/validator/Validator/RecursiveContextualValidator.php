@@ -31,6 +31,7 @@ use Symfony\Component\Validator\Exception\UnsupportedMetadataException;
 use Symfony\Component\Validator\Exception\ValidatorException;
 use Symfony\Component\Validator\GroupSequenceProviderInterface;
 use Symfony\Component\Validator\Mapping\CascadingStrategy;
+use Symfony\Component\Validator\Mapping\ClassMetadata;
 use Symfony\Component\Validator\Mapping\ClassMetadataInterface;
 use Symfony\Component\Validator\Mapping\Factory\MetadataFactoryInterface;
 use Symfony\Component\Validator\Mapping\GenericMetadata;
@@ -48,6 +49,8 @@ use Symfony\Component\Validator\Util\PropertyPath;
  */
 class RecursiveContextualValidator implements ContextualValidatorInterface
 {
+    private static int $propertyValueCount = 0;
+
     private string $defaultPropertyPath;
     private array $defaultGroups;
 
@@ -110,6 +113,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 $this->defaultPropertyPath,
                 $groups,
                 null,
+                $this->context instanceof ExecutionContext ? $this->context->getCascadedGroups() : null,
                 TraversalStrategy::IMPLICIT,
                 $this->context
             );
@@ -194,6 +198,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 $propertyPath,
                 $groups,
                 null,
+                null,
                 TraversalStrategy::IMPLICIT,
                 $this->context
             );
@@ -233,6 +238,9 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
             $propertyPath = $this->defaultPropertyPath;
         }
 
+        // The value can differ between calls and from the value of the property, so each call needs its own key
+        $cacheKey .= ':'.$class.':'.$propertyName.':'.++self::$propertyValueCount;
+
         $previousValue = $this->context->getValue();
         $previousObject = $this->context->getObject();
         $previousMetadata = $this->context->getMetadata();
@@ -243,10 +251,11 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
             $this->validateGenericNode(
                 $value,
                 $object,
-                $cacheKey.':'.$class.':'.$propertyName,
+                $cacheKey,
                 $propertyMetadata,
                 $propertyPath,
                 $groups,
+                null,
                 null,
                 TraversalStrategy::IMPLICIT,
                 $this->context
@@ -312,21 +321,6 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
     {
         try {
             $classMetadata = $this->metadataFactory->getMetadataFor($object);
-
-            if (!$classMetadata instanceof ClassMetadataInterface) {
-                throw new UnsupportedMetadataException(\sprintf('The metadata factory should return instances of "Symfony\Component\Validator\Mapping\ClassMetadataInterface", got: "%s".', get_debug_type($classMetadata)));
-            }
-
-            $this->validateClassNode(
-                $object,
-                $this->generateCacheKey($object),
-                $classMetadata,
-                $propertyPath,
-                $groups,
-                null,
-                $traversalStrategy,
-                $context
-            );
         } catch (NoSuchMetadataException $e) {
             // Rethrow if not Traversable
             if (!$object instanceof \Traversable) {
@@ -344,7 +338,24 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 $groups,
                 $context
             );
+
+            return;
         }
+
+        if (!$classMetadata instanceof ClassMetadataInterface) {
+            throw new UnsupportedMetadataException(\sprintf('The metadata factory should return instances of "Symfony\Component\Validator\Mapping\ClassMetadataInterface", got: "%s".', get_debug_type($classMetadata)));
+        }
+
+        $this->validateClassNode(
+            $object,
+            $this->generateCacheKey($object),
+            $classMetadata,
+            $propertyPath,
+            $groups,
+            null,
+            $traversalStrategy,
+            $context
+        );
     }
 
     /**
@@ -443,7 +454,13 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 continue;
             }
 
-            $context->markGroupAsValidated($cacheKey, $groupHash);
+            // Mark the group as validated only if it's also cascaded: the steps
+            // of the group sequence that replaces the "Default" group cascade
+            // "Default", and the group must still be cascaded when requested
+            // on its own
+            if (null === $cascadedGroups || \in_array($group, $cascadedGroups, true)) {
+                $context->markGroupAsValidated($cacheKey, $groupHash);
+            }
 
             // Replace the "Default" group by the group sequence defined
             // for the class, if applicable.
@@ -473,7 +490,9 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                     $defaultOverridden = true;
 
                     if (!$group instanceof GroupSequence) {
-                        $group = new GroupSequence($group);
+                        // a provider returning a plain array carries no flag of its own,
+                        // so the one declared on the class applies
+                        $group = new GroupSequence($group, $metadata instanceof ClassMetadata && $metadata->getCascadeCurrentGroup());
                     }
                 }
             }
@@ -501,7 +520,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 continue;
             }
 
-            $this->validateInGroup($object, $cacheKey, $metadata, $group, $context);
+            $this->validateInGroup($object, $cacheKey, $metadata, $group, $cascadedGroups, $context);
         }
 
         // If no more groups should be validated for the property nodes,
@@ -533,6 +552,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                     $propertyMetadata,
                     PropertyPath::append($propertyPath, $propertyName),
                     $groups,
+                    $cascadedGroups,
                     $cascadedGroups,
                     TraversalStrategy::IMPLICIT,
                     $context
@@ -588,7 +608,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
      *
      * @see TraversalStrategy
      */
-    private function validateGenericNode(mixed $value, ?object $object, ?string $cacheKey, ?MetadataInterface $metadata, string $propertyPath, array $groups, ?array $cascadedGroups, int $traversalStrategy, ExecutionContextInterface $context): void
+    private function validateGenericNode(mixed $value, ?object $object, ?string $cacheKey, ?MetadataInterface $metadata, string $propertyPath, array $groups, ?array $cascadedGroups, ?array $nestedCascadedGroups, int $traversalStrategy, ExecutionContextInterface $context): void
     {
         $context->setNode($value, $object, $metadata, $propertyPath);
 
@@ -613,7 +633,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 continue;
             }
 
-            $this->validateInGroup($value, $cacheKey, $metadata, $group, $context);
+            $this->validateInGroup($value, $cacheKey, $metadata, $group, $nestedCascadedGroups, $context);
         }
 
         if (!$groups) {
@@ -629,6 +649,13 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
         // Quit unless we cascade
         if (!($cascadingStrategy & CascadingStrategy::CASCADE)) {
             return;
+        }
+
+        // A Valid constraint carrying groups only cascades when one of them is being validated
+        if ($metadata instanceof GenericMetadata && null !== $cascadeGroups = $metadata->getCascadeGroups()) {
+            if (!array_intersect($groups, $cascadeGroups)) {
+                return;
+            }
         }
 
         // If no specific traversal strategy was requested when this method
@@ -697,6 +724,12 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
         foreach ($groupSequence->groups as $groupInSequence) {
             $groups = (array) $groupInSequence;
 
+            // $cascadedGroup is non-null only when the sequence replaced the class's "Default" group
+            $stepCascadedGroups = $cascadedGroups;
+            if (null !== $cascadedGroup && $groupSequence->cascadeCurrentGroup) {
+                $stepCascadedGroups = array_values(array_unique([$cascadedGroup, ...array_filter($groups, \is_string(...))]));
+            }
+
             if ($metadata instanceof ClassMetadataInterface) {
                 $this->validateClassNode(
                     $value,
@@ -704,7 +737,7 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                     $metadata,
                     $propertyPath,
                     $groups,
-                    $cascadedGroups,
+                    $stepCascadedGroups,
                     $traversalStrategy,
                     $context
                 );
@@ -716,7 +749,8 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                     $metadata,
                     $propertyPath,
                     $groups,
-                    $cascadedGroups,
+                    $stepCascadedGroups,
+                    $stepCascadedGroups,
                     $traversalStrategy,
                     $context
                 );
@@ -727,12 +761,16 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 break;
             }
         }
+
+        // Restore the node for the groups validated after the sequence, as
+        // the steps leave the context on the last node they validated
+        $context->setNode($value, $object, $metadata, $propertyPath);
     }
 
     /**
      * Validates a node's value against all constraints in the given group.
      */
-    private function validateInGroup(mixed $value, ?string $cacheKey, MetadataInterface $metadata, string $group, ExecutionContextInterface $context): void
+    private function validateInGroup(mixed $value, ?string $cacheKey, MetadataInterface $metadata, string $group, ?array $cascadedGroups, ExecutionContextInterface $context): void
     {
         $context->setGroup($group);
 
@@ -770,6 +808,13 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 $value = $value->getPropertyValue();
             }
 
+            $previousCascadedGroups = null;
+
+            if ($context instanceof ExecutionContext) {
+                $previousCascadedGroups = $context->getCascadedGroups();
+                $context->setCascadedGroups($cascadedGroups);
+            }
+
             try {
                 if ($validator instanceof ConstraintValidator || method_exists($validator, 'validateInContext')) {
                     $validator->validateInContext($value, $constraint, $context);
@@ -781,6 +826,10 @@ class RecursiveContextualValidator implements ContextualValidatorInterface
                 $context->buildViolation('This value should be of type {{ type }}.')
                     ->setParameter('{{ type }}', $e->getExpectedType())
                     ->addViolation();
+            } finally {
+                if ($context instanceof ExecutionContext) {
+                    $context->setCascadedGroups($previousCascadedGroups);
+                }
             }
         }
     }

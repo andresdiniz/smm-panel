@@ -18,6 +18,14 @@ namespace Twig\Extra\Html;
  */
 final class Cva
 {
+    private const MAX_CACHED_CLASS_LISTS = 1000;
+    private const MAX_CACHED_CLASS_LIST_LENGTH = 2048;
+
+    /**
+     * @var array<string, string>
+     */
+    private static array $classListCache = [];
+
     /**
      * @var list<string|null>
      */
@@ -72,11 +80,12 @@ final class Cva
          * Example:
          *     'colors' => 'primary',
          *
-         * @var array<string, string>
+         * @var array<string, string|bool>
          */
         private array $defaultVariants = [],
     ) {
         $this->base = (array) $base;
+        $this->variants = array_filter($variants, 'is_array');
     }
 
     public function apply(array $recipes, ?string ...$additionalClasses): string
@@ -85,45 +94,88 @@ final class Cva
 
         // Resolve recipes against variants
         foreach ($recipes as $recipeName => $recipeValue) {
-            if (\is_bool($recipeValue)) {
-                $recipeValue = $recipeValue ? 'true' : 'false';
-            }
-            $recipeClasses = $this->variants[$recipeName][$recipeValue] ?? [];
-            $classes = [...$classes, ...(array) $recipeClasses];
+            $recipeClasses = $this->variants[$recipeName][self::toVariantName($recipeValue)] ?? [];
+            $classes = [...$classes, ...self::toList($recipeClasses)];
         }
 
-        // Resolve compound variants
+        $defaultDependentClasses = [];
         foreach ($this->compoundVariants as $compound) {
-            $compoundClasses = $this->resolveCompoundVariant($compound, $recipes) ?? [];
-            $classes = [...$classes, ...$compoundClasses];
+            if (null === $match = $this->resolveCompoundVariant($compound, $recipes)) {
+                continue;
+            }
+
+            [$compoundClasses, $usesDefault] = $match;
+            // Compounds that already matched must keep their precedence relative to defaults
+            if ($usesDefault) {
+                $defaultDependentClasses = [...$defaultDependentClasses, ...$compoundClasses];
+            } else {
+                $classes = [...$classes, ...$compoundClasses];
+            }
         }
 
         // Apply default variants if specific recipes aren't provided
         foreach ($this->defaultVariants as $defaultVariantName => $defaultVariantValue) {
             if (!isset($recipes[$defaultVariantName])) {
-                $variantClasses = $this->variants[$defaultVariantName][$defaultVariantValue] ?? [];
-                $classes = [...$classes, ...(array) $variantClasses];
+                $variantClasses = $this->variants[$defaultVariantName][self::toVariantName($defaultVariantValue)] ?? [];
+                $classes = [...$classes, ...self::toList($variantClasses)];
             }
         }
-        $classes = [...$classes, ...array_values($additionalClasses)];
+        $classes = [...$classes, ...$defaultDependentClasses, ...array_values($additionalClasses)];
 
         $classes = implode(' ', array_filter($classes, 'is_string'));
-        $classes = preg_split('#\s+#', $classes, -1, \PREG_SPLIT_NO_EMPTY) ?: [];
 
-        return implode(' ', array_unique($classes));
+        if (isset(self::$classListCache[$classes])) {
+            return self::$classListCache[$classes];
+        }
+
+        $uniqueClasses = implode(' ', array_unique(preg_split('#\s+#', $classes, -1, \PREG_SPLIT_NO_EMPTY) ?: []));
+
+        if (\strlen($classes) > self::MAX_CACHED_CLASS_LIST_LENGTH) {
+            return $uniqueClasses;
+        }
+
+        if (\count(self::$classListCache) >= self::MAX_CACHED_CLASS_LISTS) {
+            self::$classListCache = [];
+        }
+
+        return self::$classListCache[$classes] = $uniqueClasses;
     }
 
-    private function resolveCompoundVariant(array $compound, array $recipes): array
+    private static function toVariantName(mixed $value): mixed
     {
+        if (\is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
+        return $value ?? '';
+    }
+
+    /**
+     * @return array{array, bool}|null The matching classes and whether the match used a default
+     */
+    private function resolveCompoundVariant(array $compound, array $recipes): ?array
+    {
+        $usesDefault = false;
         foreach ($compound as $compoundName => $compoundValues) {
             if ('class' === $compoundName) {
                 continue;
             }
-            if (!isset($recipes[$compoundName]) || !\in_array($recipes[$compoundName], (array) $compoundValues, true)) {
-                return [];
+            $recipeValue = $recipes[$compoundName] ?? $this->defaultVariants[$compoundName] ?? null;
+            if (null === $recipeValue || !\in_array($recipeValue, self::toList($compoundValues), true)) {
+                return null;
             }
+            $usesDefault = $usesDefault || !isset($recipes[$compoundName]);
         }
 
-        return (array) ($compound['class'] ?? []);
+        return [self::toList($compound['class'] ?? null), $usesDefault];
+    }
+
+    private static function toList(mixed $value): array
+    {
+        if (null === $value) {
+            return [];
+        }
+
+        return \is_array($value) ? $value : [$value];
     }
 }

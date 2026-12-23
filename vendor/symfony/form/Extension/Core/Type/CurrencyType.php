@@ -31,7 +31,7 @@ class CurrencyType extends AbstractType
                     throw new LogicException(\sprintf('The "symfony/intl" component is required to use "%s". Try running "composer require symfony/intl".', static::class));
                 }
 
-                $choiceTranslationLocale = $options['choice_translation_locale'];
+                $choiceTranslationLocale = $options['choice_translation_locale'] ?? \Locale::getDefault();
                 $activeAt = $options['active_at'];
                 $notActiveAt = $options['not_active_at'];
                 $legalTender = $options['legal_tender'];
@@ -72,7 +72,7 @@ class CurrencyType extends AbstractType
                             };
 
                             foreach (Currencies::getCurrencyCodes() as $code) {
-                                if (!Currencies::isValidInAnyCountry($code, $legalTender, $active, $activeAt ?? $notActiveAt ?? new \DateTimeImmutable(), $includeUndated)) {
+                                if (!Currencies::isValidInAnyCountry($code, $legalTender, $active, $activeAt ?? $notActiveAt ?? \DateTimeImmutable::createFromTimestamp(time()), $includeUndated)) {
                                     continue;
                                 }
 
@@ -87,7 +87,7 @@ class CurrencyType extends AbstractType
             },
             'choice_translation_domain' => false,
             'choice_translation_locale' => null,
-            'active_at' => new \DateTimeImmutable('today', new \DateTimeZone('Etc/UTC')),
+            'active_at' => new \DateTimeImmutable(gmdate('Y-m-d'), new \DateTimeZone('Etc/UTC')),
             'not_active_at' => null,
             'include_undated' => true,
             'legal_tender' => true,

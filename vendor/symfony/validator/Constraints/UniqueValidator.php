@@ -11,8 +11,12 @@
 
 namespace Symfony\Component\Validator\Constraints;
 
+use Symfony\Component\PropertyAccess\Exception\AccessException;
+use Symfony\Component\PropertyAccess\PropertyAccess;
+use Symfony\Component\PropertyAccess\PropertyAccessorInterface;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintValidator;
+use Symfony\Component\Validator\Exception\LogicException;
 use Symfony\Component\Validator\Exception\UnexpectedTypeException;
 use Symfony\Component\Validator\Exception\UnexpectedValueException;
 
@@ -21,6 +25,11 @@ use Symfony\Component\Validator\Exception\UnexpectedValueException;
  */
 class UniqueValidator extends ConstraintValidator
 {
+    public function __construct(
+        private ?PropertyAccessorInterface $propertyAccessor = null,
+    ) {
+    }
+
     public function validate(mixed $value, Constraint $constraint): void
     {
         if (!$constraint instanceof Unique) {
@@ -38,16 +47,24 @@ class UniqueValidator extends ConstraintValidator
         }
 
         $collectionElements = [];
+        $instants = [];
         $normalizer = $this->getNormalizer($constraint);
         foreach ($value as $index => $element) {
             $element = $normalizer($element);
 
-            if ($fields && !(\is_array($element) && $element = $this->reduceElementKeys($fields, $element))) {
+            if ($fields && !((\is_array($element) || \is_object($element)) && $element = $this->reduceElementKeys($fields, $element))) {
                 continue;
             }
 
-            if (!\in_array($element, $collectionElements, true)) {
-                $collectionElements[] = $element;
+            $element = self::canonicalizeDateTimes($element, $instants);
+
+            if (null === $key = self::getIdentityKey($element)) {
+                continue;
+            }
+
+            if (!\array_key_exists($key, $collectionElements)) {
+                // keep the element so that its objects keep their ids
+                $collectionElements[$key] = $element;
                 continue;
             }
 
@@ -67,23 +84,103 @@ class UniqueValidator extends ConstraintValidator
         }
     }
 
+    /**
+     * Returns a key that two values share if and only if they are identical (===).
+     *
+     * Returns null for values holding NAN, as they are identical to no other value.
+     */
+    private static function getIdentityKey(mixed $value): ?string
+    {
+        if (\is_array($value)) {
+            $key = '[';
+            foreach ($value as $k => $v) {
+                if (null === $v = self::getIdentityKey($v)) {
+                    return null;
+                }
+                $key .= serialize($k).$v;
+            }
+
+            return $key.']';
+        }
+
+        if (\is_object($value)) {
+            return 'o'.spl_object_id($value).';';
+        }
+
+        if (\is_float($value)) {
+            // 0.0 and -0.0 are identical
+            return is_nan($value) ? null : 'd'.pack('E', 0.0 === $value ? 0.0 : $value);
+        }
+
+        if (null === $value || \is_scalar($value)) {
+            return serialize($value);
+        }
+
+        return 'r'.(int) $value.';';
+    }
+
     private function getNormalizer(Unique $unique): callable
     {
         return $unique->normalizer ?? static fn ($value) => $value;
     }
 
-    private function reduceElementKeys(array $fields, array $element): array
+    private function reduceElementKeys(array $fields, array|object $element): array
     {
         $output = [];
         foreach ($fields as $field) {
             if (!\is_string($field)) {
                 throw new UnexpectedTypeException($field, 'string');
             }
-            if (\array_key_exists($field, $element)) {
-                $output[$field] = $element[$field];
+
+            $elementAsArray = null;
+            // handle public object property
+            if (\is_object($element) && property_exists($element, $field)) {
+                $elementAsArray = (array) $element;
+            } elseif (\is_array($element)) {
+                $elementAsArray = $element;
+            }
+
+            if ($elementAsArray && \array_key_exists($field, $elementAsArray)) {
+                $output[$field] = $elementAsArray[$field];
+                continue;
+            }
+
+            try {
+                $output[$field] = $this->getPropertyAccessor()->getValue($element, $field);
+            } catch (AccessException) {
+                // fields are optional
             }
         }
 
         return $output;
+    }
+
+    private function getPropertyAccessor(): PropertyAccessorInterface
+    {
+        if (!class_exists(PropertyAccess::class)) {
+            throw new LogicException('Property path requires symfony/property-access package to be installed. Try running "composer require symfony/property-access".');
+        }
+
+        return $this->propertyAccessor ??= PropertyAccess::createPropertyAccessor();
+    }
+
+    /**
+     * Replaces date-time objects by the first one seen for the same instant, so that === finds them identical.
+     */
+    private static function canonicalizeDateTimes(mixed $value, array &$instants): mixed
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $instants[$value->format('U.u')] ??= $value;
+        }
+
+        if (\is_array($value)) {
+            foreach ($value as $key => $item) {
+                if ($item !== $canonical = self::canonicalizeDateTimes($item, $instants)) {
+                    $value[$key] = $canonical;
+                }
+            }
+        }
+
+        return $value;
     }
 }

@@ -22,7 +22,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\EventDispatcher\ListenerIntrospectionInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
 /**
@@ -49,21 +49,26 @@ class EventDispatcherDebugCommand extends Command
             ->setDefinition([
                 new InputArgument('event', InputArgument::OPTIONAL, 'An event name or a part of the event name'),
                 new InputOption('dispatcher', null, InputOption::VALUE_REQUIRED, 'To view events of a specific event dispatcher', self::DEFAULT_DISPATCHER),
+                new InputOption('dispatchers', null, InputOption::VALUE_NONE, 'To list all available event dispatchers'),
                 new InputOption('format', null, InputOption::VALUE_REQUIRED, \sprintf('The output format ("%s")', implode('", "', $this->getAvailableFormatOptions())), 'txt'),
                 new InputOption('raw', null, InputOption::VALUE_NONE, 'To output raw description'),
             ])
             ->setHelp(<<<'EOF'
                 The <info>%command.name%</info> command displays all configured listeners:
 
-                  <info>php %command.full_name%</info>
+                  <info>%command.invocation%</info>
 
                 To get specific listeners for an event, specify its name:
 
-                  <info>php %command.full_name% kernel.request</info>
+                  <info>%command.invocation% kernel.request</info>
+
+                To list all available event dispatchers:
+
+                  <info>%command.invocation% --dispatchers</info>
 
                 The <info>--format</info> option specifies the format of the command output:
 
-                  <info>php %command.full_name% --format=json</info>
+                  <info>%command.invocation% --format=json</info>
 
                 EOF
             )
@@ -76,6 +81,14 @@ class EventDispatcherDebugCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
+
+        if ($input->getOption('dispatchers')) {
+            if ($this->dispatchers instanceof ServiceProviderInterface) {
+                $io->table(['Event Dispatcher'], array_map(static fn ($name) => [$name], array_keys($this->dispatchers->getProvidedServices())));
+            }
+
+            return 0;
+        }
 
         $options = [];
         $dispatcherServiceName = $input->getOption('dispatcher');
@@ -144,7 +157,7 @@ class EventDispatcherDebugCommand extends Command
         }
     }
 
-    private function searchForEvent(EventDispatcherInterface $dispatcher, string $needle): array
+    private function searchForEvent(ListenerIntrospectionInterface $dispatcher, string $needle): array
     {
         $output = [];
         $lcNeedle = strtolower($needle);

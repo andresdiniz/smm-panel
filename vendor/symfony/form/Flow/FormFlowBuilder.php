@@ -37,6 +37,15 @@ class FormFlowBuilder extends FormBuilder implements FormFlowBuilderInterface
     private DataStorageInterface $dataStorage;
     private StepAccessorInterface $stepAccessor;
 
+    public function createStepGroup(string $name): StepFlowBuilderConfigInterface
+    {
+        if ($this->locked) {
+            throw new BadMethodCallException('FormFlowBuilder methods cannot be accessed anymore once the builder is turned into a FormFlowConfigInterface instance.');
+        }
+
+        return new StepFlowBuilder($name)->setGroup(true);
+    }
+
     public function createStep(string $name, string $type = FormType::class, array $options = []): StepFlowBuilderConfigInterface
     {
         if ($this->locked) {
@@ -79,12 +88,34 @@ class FormFlowBuilder extends FormBuilder implements FormFlowBuilderInterface
 
     public function hasStep(string $name): bool
     {
-        return isset($this->steps[$name]);
+        if (isset($this->steps[$name])) {
+            return true;
+        }
+
+        foreach ($this->steps as $step) {
+            if ($step->hasStep($name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function getStep(string $name): StepFlowBuilderConfigInterface
     {
-        return $this->steps[$name] ?? throw new InvalidArgumentException(\sprintf('Step "%s" does not exist.', $name));
+        if (isset($this->steps[$name])) {
+            return $this->steps[$name];
+        }
+
+        foreach ($this->steps as $step) {
+            try {
+                return $step->getStep($name);
+            } catch (InvalidArgumentException) {
+                // Continue searching
+            }
+        }
+
+        throw new InvalidArgumentException(\sprintf('Step "%s" does not exist.', $name));
     }
 
     public function getSteps(): array
@@ -105,7 +136,7 @@ class FormFlowBuilder extends FormBuilder implements FormFlowBuilderInterface
 
     public function getInitialStep(): string
     {
-        $defaultStep = (string) key($this->steps);
+        $defaultStep = $this->resolveFirstStep();
 
         if (!isset($this->initialOptions['data'])) {
             return $defaultStep;
@@ -211,14 +242,15 @@ class FormFlowBuilder extends FormBuilder implements FormFlowBuilderInterface
         }
 
         $currentStep = $this->resolveCurrentStep();
+        $config = $this->getFormConfig();
 
         $step = $this->getStep($currentStep);
         $this->add($step->getName(), $step->getType(), $step->getOptions());
 
-        $cursor = new FormFlowCursor(array_keys($this->steps), $currentStep);
+        $cursor = new FormFlowCursor($config->getSteps(), $currentStep, $this->getData());
         $this->pruneActionButtons($this, $cursor);
 
-        return new FormFlow($this->getFormConfig(), $cursor);
+        return new FormFlow($config, $cursor);
     }
 
     /**
@@ -233,7 +265,10 @@ class FormFlowBuilder extends FormBuilder implements FormFlowBuilderInterface
 
         if ($emptyData instanceof \Closure) {
             // The closure expects the form it creates the data for, use a provisional flow built from the same config
-            $emptyData = $emptyData(new FormFlow($this->getFormConfig(), new FormFlowCursor(array_keys($this->steps), (string) key($this->steps))), null);
+            $config = $this->getFormConfig();
+            $cursor = new FormFlowCursor($config->getSteps(), $this->resolveFirstNonGroupStep($this->steps) ?? (string) key($this->steps));
+
+            $emptyData = $emptyData(new FormFlow($config, $cursor), null);
         } elseif (\is_object($emptyData)) {
             $emptyData = clone $emptyData;
         }
@@ -251,12 +286,64 @@ class FormFlowBuilder extends FormBuilder implements FormFlowBuilderInterface
 
         // fall back to the first step when no step is stored yet or when the stored one no longer exists
         if (!($currentStep = $this->getStepAccessor()->getStep($data)) || !$this->hasStep($currentStep)) {
-            $currentStep = key($this->steps);
+            $currentStep = $this->resolveFirstStep();
             $this->getStepAccessor()->setStep($data, $currentStep);
             $this->setData($data);
         }
 
         return $currentStep;
+    }
+
+    /**
+     * Finds the first navigable step in DFS pre-order.
+     *
+     * A step is navigable if it is neither a group nor skipped.
+     */
+    /**
+     * Returns the first step that is not a group, or null when every step is one.
+     *
+     * Unlike resolveFirstStep(), this ignores skip conditions: it runs while the data
+     * is still being created, so a skip closure cannot be evaluated yet.
+     *
+     * @param array<StepFlowBuilderConfigInterface> $steps
+     */
+    private function resolveFirstNonGroupStep(array $steps): ?string
+    {
+        foreach ($steps as $step) {
+            if (!$step->isGroup()) {
+                return $step->getName();
+            }
+
+            if (null !== $name = $this->resolveFirstNonGroupStep($step->getSteps())) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveFirstStep(?array $steps = null): string
+    {
+        foreach ($steps ?? $this->steps as $step) {
+            if ($step->isSkipped($this->getData())) {
+                // a skipped step takes its whole subtree with it
+                continue;
+            }
+
+            if (!$step->isGroup()) {
+                return $step->getName();
+            }
+
+            if ($children = $step->getSteps()) {
+                try {
+                    return $this->resolveFirstStep($children);
+                } catch (LogicException) {
+                    continue;
+                }
+            }
+        }
+
+        throw new LogicException('No navigable step found. All steps are groups or skipped.');
     }
 
     private function pruneActionButtons(FormBuilderInterface $builder, FormFlowCursor $cursor): void

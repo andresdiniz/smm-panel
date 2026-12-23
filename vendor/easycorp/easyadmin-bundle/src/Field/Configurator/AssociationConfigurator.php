@@ -21,10 +21,12 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\AssociationField;
 use EasyCorp\Bundle\EasyAdminBundle\Form\Type\CrudAutocompleteType;
 use EasyCorp\Bundle\EasyAdminBundle\Form\Type\CrudFormType;
 use EasyCorp\Bundle\EasyAdminBundle\Router\AdminUrlGeneratorInterface;
+use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\PropertyAccess\Exception\UnexpectedTypeException;
 use Symfony\Component\PropertyAccess\PropertyAccessor;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use function Symfony\Component\Translation\t;
 
 /**
@@ -32,12 +34,24 @@ use function Symfony\Component\Translation\t;
  */
 final class AssociationConfigurator implements FieldConfiguratorInterface
 {
+    /**
+     * @internal the CRUD controller and pages of the embedded CRUD form that defines a field,
+     *           which the autocomplete URL must use instead of the ones of the current request
+     */
+    public const OPTION_EMBEDDED_CRUD_FORM_AUTOCOMPLETE_CONTEXT = 'embeddedCrudFormAutocompleteContext';
+    /**
+     * @internal the page name passed to configureFields() when it's not the originating page (e.g. a
+     *           custom page name of an embedded CRUD form)
+     */
+    public const AUTOCOMPLETE_CONTEXT_PAGE_NAME = 'crudControllerPageName';
+
     public function __construct(
         private readonly EntityFactory $entityFactory,
         private readonly AdminUrlGeneratorInterface $adminUrlGenerator,
         private readonly RequestStack $requestStack,
         private readonly ControllerFactory $controllerFactory,
         private readonly ?FieldFactory $fieldFactory = null,
+        private readonly ?AuthorizationCheckerInterface $authorizationChecker = null,
     ) {
         if (null === $this->fieldFactory) {
             trigger_deprecation(
@@ -52,6 +66,24 @@ final class AssociationConfigurator implements FieldConfiguratorInterface
     public function supports(FieldDto $field, EntityDto $entityDto): bool
     {
         return AssociationField::class === $field->getFieldFqcn();
+    }
+
+    /**
+     * @internal
+     */
+    public static function setEmbeddedCrudFormAutocompleteContext(FieldCollection $fields, string $crudControllerFqcn, string $crudPageName, string $crudControllerPageName): void
+    {
+        $autocompleteContext = [
+            EA::CRUD_CONTROLLER_FQCN => $crudControllerFqcn,
+            'originatingPage' => $crudPageName,
+        ];
+        if ($crudControllerPageName !== $crudPageName) {
+            $autocompleteContext[self::AUTOCOMPLETE_CONTEXT_PAGE_NAME] = $crudControllerPageName;
+        }
+
+        foreach ($fields as $fieldDto) {
+            $fieldDto->setCustomOption(self::OPTION_EMBEDDED_CRUD_FORM_AUTOCOMPLETE_CONTEXT, $autocompleteContext);
+        }
     }
 
     public function configure(FieldDto $field, EntityDto $entityDto, AdminContext $context): void
@@ -95,6 +127,7 @@ final class AssociationConfigurator implements FieldConfiguratorInterface
                 $entityDto->getClassMetadata()->getAssociationTargetClass($propertyName),
                 $targetCrudControllerFqcn,
             );
+            $this->applyEntityPermission($field, $context, $targetCrudControllerFqcn);
 
             return;
         }
@@ -174,12 +207,7 @@ final class AssociationConfigurator implements FieldConfiguratorInterface
                     ->set('page', 1) // The autocomplete should always start on the first page
                     ->setController($targetCrudControllerFqcn)
                     ->setAction('autocomplete')
-                    ->set(AssociationField::PARAM_AUTOCOMPLETE_CONTEXT, [
-                        // when using pretty URLs, the data is in the request attributes instead of the autocomplete context
-                        EA::CRUD_CONTROLLER_FQCN => $context->getRequest()->attributes->get(EA::CRUD_CONTROLLER_FQCN) ?? $context->getRequest()->query->get(EA::CRUD_CONTROLLER_FQCN),
-                        'propertyName' => $propertyName,
-                        'originatingPage' => $context->getCrud()->getCurrentPage(),
-                    ])
+                    ->set(AssociationField::PARAM_AUTOCOMPLETE_CONTEXT, $this->getAutocompleteContext($field, $context, $propertyName))
                     ->generateUrl();
             } catch (RouteNotFoundException $e) {
                 // this may throw a "route not found" exception if the associated entity is not
@@ -370,6 +398,38 @@ final class AssociationConfigurator implements FieldConfiguratorInterface
     }
 
     /**
+     * The embedded form edits the associated entity (or creates it, when there's none) with the
+     * CRUD form of the target controller, so it must respect its entity permission as its own
+     * 'edit' and 'new' pages do.
+     */
+    private function applyEntityPermission(FieldDto $field, AdminContext $context, string $targetCrudControllerFqcn): void
+    {
+        if (null === $this->authorizationChecker
+            || null === $entityPermission = $this->getEntityPermission($context, $targetCrudControllerFqcn)) {
+            return;
+        }
+
+        $authorizationChecker = $this->authorizationChecker;
+        $field->setCustomOption(
+            CrudFormType::FIELD_OPTION_IS_ENTITY_GRANTED,
+            static fn (mixed $associatedEntity): bool => $authorizationChecker->isGranted($entityPermission, \is_object($associatedEntity) ? $associatedEntity : null),
+        );
+    }
+
+    /**
+     * Returns the entity permission of the given CRUD controller, built in the same way as
+     * the CRUD context of its own pages (dashboard defaults overridden by the controller).
+     */
+    private function getEntityPermission(AdminContext $context, string $crudControllerFqcn): string|Expression|null
+    {
+        $request = $this->requestStack->getMainRequest();
+        $dashboardController = $this->controllerFactory->getDashboardControllerInstance($context->getDashboardControllerFqcn(), $request);
+        $crudController = $this->controllerFactory->getCrudControllerInstance($crudControllerFqcn, Action::EDIT, $request);
+
+        return $crudController->configureCrud($dashboardController?->configureCrud() ?? Crud::new())->getAsDto()->getEntityPermission();
+    }
+
+    /**
      * @param class-string $entityFqcn
      * @param class-string $crudControllerFqcn
      */
@@ -383,15 +443,48 @@ final class AssociationConfigurator implements FieldConfiguratorInterface
             $this->requestStack->getMainRequest()
         );
 
-        $fields = $crudController->configureFields($crudControllerPageName);
+        $fields = new FieldCollection($crudController->configureFields($crudControllerPageName));
+        self::setEmbeddedCrudFormAutocompleteContext($fields, $crudControllerFqcn, $crudPageName, $crudControllerPageName);
 
         if (null === $this->fieldFactory) {
-            $this->entityFactory->processFields($entityDto, new FieldCollection($fields), $crudPageName);
+            $this->entityFactory->processFields($entityDto, $fields, $crudPageName);
         } else {
-            $this->fieldFactory->processFields($entityDto, new FieldCollection($fields), $crudPageName);
+            $this->fieldFactory->processFields($entityDto, $fields, $crudPageName);
         }
 
         return $entityDto;
+    }
+
+    /**
+     * The autocomplete action looks for the field in the CRUD controller, page and property
+     * of this context, so they must be the ones used to define the field.
+     *
+     * @return array<string, mixed>
+     */
+    private function getAutocompleteContext(FieldDto $field, AdminContext $context, string $propertyName): array
+    {
+        $embeddedCrudFormContext = $field->getCustomOption(self::OPTION_EMBEDDED_CRUD_FORM_AUTOCOMPLETE_CONTEXT);
+        if (\is_array($embeddedCrudFormContext)) {
+            return ['propertyName' => $propertyName] + $embeddedCrudFormContext;
+        }
+
+        $request = $context->getRequest();
+        $currentPage = $context->getCrud()->getCurrentPage();
+        $autocompleteContext = [
+            // when using pretty URLs, the data is in the request attributes instead of the autocomplete context
+            EA::CRUD_CONTROLLER_FQCN => $request->attributes->get(EA::CRUD_CONTROLLER_FQCN) ?? $request->query->get(EA::CRUD_CONTROLLER_FQCN),
+            'propertyName' => $propertyName,
+            'originatingPage' => $currentPage,
+        ];
+
+        // needed when the permission of the page depends on the entity (e.g. a voter for the 'edit' page);
+        // the 'new' page has no entity, even if the query string contains an ID
+        $entityId = $request->attributes->get(EA::ENTITY_ID) ?? $request->query->get(EA::ENTITY_ID);
+        if (Crud::PAGE_NEW !== $currentPage && \is_scalar($entityId)) {
+            $autocompleteContext[EA::ENTITY_ID] = (string) $entityId;
+        }
+
+        return $autocompleteContext;
     }
 
     private function configurePreferredChoices(FieldDto $field): void

@@ -18,10 +18,8 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageRetriedEvent;
-use Symfony\Component\Messenger\Exception\HandlerFailedException;
-use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 use Symfony\Component\Messenger\Exception\RuntimeException;
-use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
+use Symfony\Component\Messenger\Retry\RetryDecider;
 use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
@@ -56,7 +54,7 @@ class SendFailedMessageForRetryListener implements EventSubscriberInterface
             'message_id' => $envelope->last(TransportMessageIdStamp::class)?->getId(),
         ];
 
-        $shouldRetry = $retryStrategy && $this->shouldRetry($throwable, $envelope, $retryStrategy);
+        $shouldRetry = $retryStrategy && RetryDecider::shouldRetry($throwable, $envelope, $retryStrategy);
 
         $retryCount = RedeliveryStamp::getRetryCountFromEnvelope($envelope);
         if ($shouldRetry) {
@@ -109,64 +107,13 @@ class SendFailedMessageForRetryListener implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [
-            // must have higher priority than SendFailedMessageToFailureTransportListener
-            WorkerMessageFailedEvent::class => ['onMessageFailed', 100],
+            WorkerMessageFailedEvent::class => ['method' => 'onMessageFailed', 'priority' => 100, 'before' => SendFailedMessageToFailureTransportListener::class],
         ];
-    }
-
-    private function shouldRetry(\Throwable $e, Envelope $envelope, RetryStrategyInterface $retryStrategy): bool
-    {
-        if ($e instanceof RecoverableExceptionInterface && (!method_exists($e, 'forceRetry') || $e->forceRetry())) {
-            return true;
-        }
-
-        // if one or more nested Exceptions is an instance of RecoverableExceptionInterface we should retry
-        // if ALL nested Exceptions are an instance of UnrecoverableExceptionInterface we should not retry
-        if ($e instanceof HandlerFailedException) {
-            $shouldNotRetry = true;
-            foreach ($e->getWrappedExceptions() as $nestedException) {
-                if ($nestedException instanceof RecoverableExceptionInterface && (!method_exists($nestedException, 'forceRetry') || $nestedException->forceRetry())) {
-                    return true;
-                }
-
-                if (!$nestedException instanceof UnrecoverableExceptionInterface) {
-                    $shouldNotRetry = false;
-                    break;
-                }
-            }
-            if ($shouldNotRetry) {
-                return false;
-            }
-        }
-
-        if ($e instanceof UnrecoverableExceptionInterface) {
-            return false;
-        }
-
-        return $retryStrategy->isRetryable($envelope, $e);
     }
 
     private function getWaitingTime(Envelope $envelope, \Throwable $throwable, RetryStrategyInterface $retryStrategy): int
     {
-        $delay = null;
-        if ($throwable instanceof RecoverableExceptionInterface) {
-            $delay = $throwable->getRetryDelay();
-        }
-
-        if ($throwable instanceof HandlerFailedException) {
-            foreach ($throwable->getWrappedExceptions() as $nestedException) {
-                if (!$nestedException instanceof RecoverableExceptionInterface
-                    || 0 > $retryDelay = $nestedException->getRetryDelay() ?? -1
-                ) {
-                    continue;
-                }
-                if ($retryDelay < ($delay ?? \PHP_INT_MAX)) {
-                    $delay = $retryDelay;
-                }
-            }
-        }
-
-        return $delay ?? $retryStrategy->getWaitingTime($envelope, $throwable);
+        return RetryDecider::getDelayFromException($throwable) ?? $retryStrategy->getWaitingTime($envelope, $throwable);
     }
 
     private function getRetryStrategyForTransport(string $alias): ?RetryStrategyInterface

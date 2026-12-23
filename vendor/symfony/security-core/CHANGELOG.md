@@ -1,6 +1,28 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Accept any `ExpressionLanguage` in `ExpressionVoter`
+ * Add the `IS_AUTHENTICATED_RECENTLY` and `IS_AUTHENTICATED_VERY_RECENTLY` attributes, decided by `AuthenticationTrustResolver::isAuthenticatedRecently()` and `isAuthenticatedVeryRecently()`, and the `is_recently_authenticated()` and `is_very_recently_authenticated()` expression functions
+ * Deprecate not implementing `isAuthenticatedRecently()` and `isAuthenticatedVeryRecently()` in a custom authentication trust resolver
+ * Add `Vote::requestReAuthentication()` and `Vote::$reAuthenticationAttribute`, for a voter to tell that a fresh authentication could grant the attribute it denies
+ * Make `ExpressionVoter` and `ClosureVoter` request a re-authentication when a check the expression or the closure made requested one
+ * Make `AuthenticatedVoter` request a re-authentication when it denies `IS_AUTHENTICATED_FULLY` to a remember-me user
+ * Add `TokenInterface::getAuthenticationProofs()` and `setAuthenticationProofs()`, implemented by `AbstractToken`, mapping the authentication methods the user proved to the time of the last proof of each
+ * Deprecate not implementing `getAuthenticationProofs()` and `setAuthenticationProofs()` in a custom token
+ * Add `AuthenticationMethod`, the RFC 8176 names of the authentication methods a token can hold a proof of
+ * Deprecate passing more than one Security attribute to `AccessDecisionManager::decide()`, the `$allowMultipleAttributes` argument will be removed in 9.0
+ * Allow a list of identifiers in the `$aud` argument of `OAuth2User`, as RFC 7662 §2.2 defines it
+ * Allow using wildcards as placeholders in the keys of the `RoleHierarchy` map
+ * Add argument `$parameters` to `SignatureHasher::computeSignatureHash()`, `acceptSignatureHash()` and `verifySignatureHash()`
+ * Add `OidcUser::fromClaims()` and `OidcUserProvider` to build the users of the `oidc_login` authenticator from the claims returned by an OIDC provider
+ * Add `GuestAuthorizationCheckerInterface` and allow passing a null user to `AuthorizationChecker::isGrantedForUser()` to check guest permissions
+ * Add a `current_user()` function to `ExpressionLanguageProvider` and optional authorization checker, token storage and request stack arguments to its constructor
+ * Accept a list of secrets in `SignatureHasher::__construct()` to rotate them
+ * Add argument `$clock` to `SignatureHasher::__construct()`
+
 8.1
 ---
 

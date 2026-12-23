@@ -16,6 +16,8 @@ namespace Symfony\Component\Messenger\Transport\Serialization;
  * from the encoded envelope, without instantiating the payload.
  *
  * @author Nicolas Grekas <p@tchwork.com>
+ *
+ * @deprecated since Symfony 8.2, as SigningSerializer reads no message type when it signs every message
  */
 interface MessageTypeAwareSerializerInterface
 {
@@ -32,9 +34,14 @@ interface MessageTypeAwareSerializerInterface
      * therefore return the actual class for every well-formed envelope they can
      * produce, reserving null for malformed or unrecognized input.
      *
-     * @param array{body: string, headers?: array<string, string>} $encodedEnvelope
+     * The `extra` key, when present, holds metadata added by the transport that received
+     * the message rather than data produced by encode(). Implementations SHOULD NOT
+     * determine the message type from it: a signature covers the encoded envelope, so a
+     * type derived from transport metadata is not covered by one.
+     *
+     * @param array{body: string, headers?: array<string, string>, extra?: array<string, mixed>} $encodedEnvelope
      *
      * @return class-string|null
      */
-    public function getMessageType(array $encodedEnvelope): ?string;
+    public function getMessageType(array $encodedEnvelope /* , bool $triggerDeprecation = true */): ?string;
 }

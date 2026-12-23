@@ -18,8 +18,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
-use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+use Symfony\Component\Messenger\Failure\FailedMessageRepository;
 
 /**
  * @author Ryan Weaver <ryan@symfonycasts.com>
@@ -37,17 +36,32 @@ class FailedMessagesRemoveCommand extends AbstractFailedMessagesCommand
                 new InputOption('transport', null, InputOption::VALUE_REQUIRED, 'Use a specific failure transport', self::DEFAULT_TRANSPORT_OPTION),
                 new InputOption('show-messages', null, InputOption::VALUE_NONE, 'Display messages before removing it (if multiple ids are given)'),
                 new InputOption('class-filter', null, InputOption::VALUE_REQUIRED, 'Filter by a specific class name'),
+                new InputOption('failed-after', null, InputOption::VALUE_REQUIRED, 'Only select messages that failed at or after this date; messages with no known failure time are never selected'),
+                new InputOption('failed-before', null, InputOption::VALUE_REQUIRED, 'Only select messages that failed at or before this date; messages with no known failure time are never selected'),
             ])
             ->setHelp(<<<'EOF'
                 The <info>%command.name%</info> removes given messages that are pending in the failure transport.
 
-                    <info>php %command.full_name% {id1} [{id2} ...]</info>
+                    <info>%command.invocation% {id1} [{id2} ...]</info>
 
                 The specific ids can be found via the messenger:failed:show command.
 
                 You can remove all failed messages from the failure transport by using the "--all" option:
 
-                    <info>php %command.full_name% --all</info>
+                    <info>%command.invocation% --all</info>
+
+                Instead of ids, messages can be selected by class name, by failure time, or by both:
+
+                    <info>%command.invocation% --class-filter='App\Message\SendEmail'</info>
+                    <info>%command.invocation% --failed-after='-1 hour'</info>
+                    <info>%command.invocation% --failed-after='2024-05-01 08:00' --failed-before='2024-05-01 09:30'</info>
+
+                The "--failed-after" and "--failed-before" options accept any expression supported by
+                DateTimeImmutable and both bounds are inclusive. The failure time comes from the message
+                history, so messages that were never redelivered are never selected by these options.
+
+                Filters cannot be combined with message ids nor with the "--all" option, and the number of
+                matching messages is confirmed before anything is removed.
                 EOF
             )
         ;
@@ -58,25 +72,33 @@ class FailedMessagesRemoveCommand extends AbstractFailedMessagesCommand
         $io = new SymfonyStyle($input, $output);
         $errorIo = $io->getErrorStyle();
 
+        $ids = (array) $input->getArgument('id');
+        $filter = $this->getFilter($input, (bool) $ids);
+        $hasFilters = !$filter->isEmpty();
+
         $failureTransportName = $input->getOption('transport');
         if (self::DEFAULT_TRANSPORT_OPTION === $failureTransportName) {
             $failureTransportName = $this->getGlobalFailureReceiverName();
         }
 
-        $receiver = $this->getReceiver($failureTransportName);
-
         $shouldForce = $input->getOption('force');
-        $ids = (array) $input->getArgument('id');
         $shouldDeleteAllMessages = $input->getOption('all');
 
         $idsCount = \count($ids);
 
-        if (!$receiver instanceof ListableReceiverInterface) {
+        if (!$this->repository->supportsListing($failureTransportName)) {
             throw new RuntimeException(\sprintf('The "%s" receiver does not support removing specific messages.', $failureTransportName));
         }
 
-        if (!$idsCount && null !== $input->getOption('class-filter')) {
-            $ids = $this->getMessageIdsByClassFilter($input->getOption('class-filter'), $receiver);
+        if ($shouldDeleteAllMessages && $hasFilters) {
+            throw new RuntimeException('You cannot use the "--all" option together with the "--class-filter", "--failed-after" or "--failed-before" options.');
+        }
+
+        if ($hasFilters) {
+            $ids = [];
+            foreach ($this->repository->all($failureTransportName, $filter) as $envelope) {
+                $ids[] = FailedMessageRepository::getMessageId($envelope);
+            }
             $idsCount = \count($ids);
 
             if (!$idsCount) {
@@ -97,23 +119,18 @@ class FailedMessagesRemoveCommand extends AbstractFailedMessagesCommand
         $shouldDisplayMessages = $input->getOption('show-messages') || 1 === $idsCount;
 
         if ($shouldDeleteAllMessages) {
-            $this->removeAllMessages($receiver, $io, $errorIo, $shouldForce, $shouldDisplayMessages);
+            $this->removeAllMessages($failureTransportName, $io, $errorIo, $shouldForce, $shouldDisplayMessages);
         } else {
-            $this->removeMessagesById($ids, $receiver, $io, $errorIo, $shouldForce, $shouldDisplayMessages);
+            $this->removeMessagesById($ids, $failureTransportName, $io, $errorIo, $shouldForce, $shouldDisplayMessages);
         }
 
         return 0;
     }
 
-    private function removeMessagesById(array $ids, ListableReceiverInterface $receiver, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldDisplayMessages): void
+    private function removeMessagesById(array $ids, string $failureTransportName, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldDisplayMessages): void
     {
         foreach ($ids as $id) {
-            $this->phpSerializer?->acceptPhpIncompleteClass();
-            try {
-                $envelope = $receiver->find($id);
-            } finally {
-                $this->phpSerializer?->rejectPhpIncompleteClass();
-            }
+            $envelope = $this->repository->find($id, $failureTransportName);
 
             if (null === $envelope) {
                 $errorIo->error(\sprintf('The message with id "%s" was not found.', $id));
@@ -125,7 +142,7 @@ class FailedMessagesRemoveCommand extends AbstractFailedMessagesCommand
             }
 
             if ($shouldForce || $errorIo->confirm('Do you want to permanently remove this message?', false)) {
-                $receiver->reject($envelope);
+                $this->repository->remove($envelope, $failureTransportName);
 
                 $io->success(\sprintf('Message with id %s removed.', $id));
             } else {
@@ -134,31 +151,11 @@ class FailedMessagesRemoveCommand extends AbstractFailedMessagesCommand
         }
     }
 
-    private function getMessageIdsByClassFilter(string $classFilter, ListableReceiverInterface $receiver): array
-    {
-        $ids = [];
-
-        $this->phpSerializer?->acceptPhpIncompleteClass();
-        try {
-            foreach ($receiver->all() as $envelope) {
-                if ($classFilter !== $envelope->getMessage()::class) {
-                    continue;
-                }
-
-                $ids[] = $this->getMessageId($envelope);
-            }
-        } finally {
-            $this->phpSerializer?->rejectPhpIncompleteClass();
-        }
-
-        return $ids;
-    }
-
-    private function removeAllMessages(ListableReceiverInterface $receiver, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldDisplayMessages): void
+    private function removeAllMessages(string $failureTransportName, SymfonyStyle $io, SymfonyStyle $errorIo, bool $shouldForce, bool $shouldDisplayMessages): void
     {
         if (!$shouldForce) {
-            if ($receiver instanceof MessageCountAwareInterface) {
-                $question = \sprintf('Do you want to permanently remove all (%d) messages?', $receiver->getMessageCount());
+            if (null !== $pending = $this->repository->count($failureTransportName)) {
+                $question = \sprintf('Do you want to permanently remove all (%d) messages?', $pending);
             } else {
                 $question = 'Do you want to permanently remove all failed messages?';
             }
@@ -169,12 +166,12 @@ class FailedMessagesRemoveCommand extends AbstractFailedMessagesCommand
         }
 
         $count = 0;
-        foreach ($receiver->all() as $envelope) {
+        foreach ($this->repository->all($failureTransportName) as $envelope) {
             if ($shouldDisplayMessages) {
                 $this->displaySingleMessage($envelope, $io, $errorIo);
             }
 
-            $receiver->reject($envelope);
+            $this->repository->remove($envelope, $failureTransportName);
             ++$count;
         }
 

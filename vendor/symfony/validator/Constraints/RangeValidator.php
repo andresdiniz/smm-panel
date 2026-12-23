@@ -27,6 +27,8 @@ use Symfony\Component\Validator\Exception\UnexpectedTypeException;
  */
 class RangeValidator extends ConstraintValidator
 {
+    use BcMathNumberTrait;
+
     public function __construct(
         private ?PropertyAccessorInterface $propertyAccessor = null,
         private ?ClockInterface $clock = null,
@@ -46,7 +48,7 @@ class RangeValidator extends ConstraintValidator
         $min = $this->getLimit($constraint->minPropertyPath, $constraint->min, $constraint);
         $max = $this->getLimit($constraint->maxPropertyPath, $constraint->max, $constraint);
 
-        if (!is_numeric($value) && !$value instanceof \DateTimeInterface) {
+        if ((!is_numeric($value) || \is_float($value) && is_nan($value)) && !$value instanceof \DateTimeInterface && !$value instanceof \BcMath\Number) {
             if ($this->isParsableDatetimeString($min) && $this->isParsableDatetimeString($max)) {
                 $this->context->buildViolation($constraint->invalidDateTimeMessage)
                     ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE))
@@ -71,7 +73,9 @@ class RangeValidator extends ConstraintValidator
                 try {
                     $min = $this->clock ? $value::createFromInterface(new DatePoint($min, null, $this->clock->now())) : new $value($min);
                 } catch (\Exception) {
-                    throw new ConstraintDefinitionException(\sprintf('The min value "%s" could not be converted to a "%s" instance in the "%s" constraint.', $min, get_debug_type($value), get_debug_type($constraint)));
+                    if (null === $constraint->minPropertyPath) {
+                        throw new ConstraintDefinitionException(\sprintf('The min value "%s" could not be converted to a "%s" instance in the "%s" constraint.', $min, get_debug_type($value), get_debug_type($constraint)));
+                    }
                 }
             }
 
@@ -79,9 +83,17 @@ class RangeValidator extends ConstraintValidator
                 try {
                     $max = $this->clock ? $value::createFromInterface(new DatePoint($max, null, $this->clock->now())) : new $value($max);
                 } catch (\Exception) {
-                    throw new ConstraintDefinitionException(\sprintf('The max value "%s" could not be converted to a "%s" instance in the "%s" constraint.', $max, get_debug_type($value), get_debug_type($constraint)));
+                    if (null === $constraint->maxPropertyPath) {
+                        throw new ConstraintDefinitionException(\sprintf('The max value "%s" could not be converted to a "%s" instance in the "%s" constraint.', $max, get_debug_type($value), get_debug_type($constraint)));
+                    }
                 }
             }
+        }
+
+        // Scalar limits are converted so that the comparison keeps its arbitrary precision
+        if ($value instanceof \BcMath\Number) {
+            $min = self::toBcMathNumber($min);
+            $max = self::toBcMathNumber($max);
         }
 
         $hasLowerLimit = null !== $min;
@@ -92,9 +104,9 @@ class RangeValidator extends ConstraintValidator
             $code = Range::NOT_IN_RANGE_ERROR;
 
             $violationBuilder = $this->context->buildViolation($message)
-                ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE))
-                ->setParameter('{{ min }}', $this->formatValue($min, self::PRETTY_DATE))
-                ->setParameter('{{ max }}', $this->formatValue($max, self::PRETTY_DATE))
+                ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE | self::OBJECT_TO_STRING))
+                ->setParameter('{{ min }}', $this->formatValue($min, self::PRETTY_DATE | self::OBJECT_TO_STRING))
+                ->setParameter('{{ max }}', $this->formatValue($max, self::PRETTY_DATE | self::OBJECT_TO_STRING))
                 ->setCode($code);
 
             if (null !== $constraint->maxPropertyPath) {
@@ -112,8 +124,8 @@ class RangeValidator extends ConstraintValidator
 
         if ($hasUpperLimit && $this->isGreaterThan($value, $max)) {
             $violationBuilder = $this->context->buildViolation($constraint->maxMessage)
-                ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE))
-                ->setParameter('{{ limit }}', $this->formatValue($max, self::PRETTY_DATE))
+                ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE | self::OBJECT_TO_STRING))
+                ->setParameter('{{ limit }}', $this->formatValue($max, self::PRETTY_DATE | self::OBJECT_TO_STRING))
                 ->setCode(Range::TOO_HIGH_ERROR);
 
             if (null !== $constraint->maxPropertyPath) {
@@ -131,8 +143,8 @@ class RangeValidator extends ConstraintValidator
 
         if ($hasLowerLimit && $this->isGreaterThan($min, $value)) {
             $violationBuilder = $this->context->buildViolation($constraint->minMessage)
-                ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE))
-                ->setParameter('{{ limit }}', $this->formatValue($min, self::PRETTY_DATE))
+                ->setParameter('{{ value }}', $this->formatValue($value, self::PRETTY_DATE | self::OBJECT_TO_STRING))
+                ->setParameter('{{ limit }}', $this->formatValue($min, self::PRETTY_DATE | self::OBJECT_TO_STRING))
                 ->setCode(Range::TOO_LOW_ERROR);
 
             if (null !== $constraint->maxPropertyPath) {
@@ -149,6 +161,14 @@ class RangeValidator extends ConstraintValidator
 
     private function isGreaterThan(mixed $value, mixed $limit): bool
     {
+        // PHP can't compare these meaningfully: NAN, strings that aren't numbers, and a date with something else
+        if (\is_float($value) && is_nan($value) || \is_float($limit) && is_nan($limit)
+            || \is_string($value) && !is_numeric($value) || \is_string($limit) && !is_numeric($limit)
+            || ($value instanceof \DateTimeInterface) !== ($limit instanceof \DateTimeInterface)
+        ) {
+            return true;
+        }
+
         // PHP compares numeric strings beyond the int range as floats, so only those can lose precision
         if (!$this->isFloatString($value) && !$this->isFloatString($limit)) {
             return $value > $limit;

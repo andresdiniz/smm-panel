@@ -21,7 +21,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\AccessDecision;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
-use Symfony\Component\Security\Core\Authorization\UserAuthorizationCheckerInterface;
+use Symfony\Component\Security\Core\Authorization\GuestAuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\Exception\LogicException;
 use Symfony\Component\Security\Core\Exception\LogoutException;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -33,7 +33,7 @@ use Symfony\Component\Security\Http\ParameterBagUtils;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
 /**
- * Helper class for commonly-needed security tasks.
+ * Returns the current user and token, checks permissions, and logs users in and out.
  *
  * @author Ryan Weaver <ryan@symfonycasts.com>
  * @author Robin Chalas <robin.chalas@gmail.com>
@@ -41,7 +41,7 @@ use Symfony\Contracts\Service\ServiceProviderInterface;
  *
  * @final
  */
-class Security implements AuthorizationCheckerInterface, UserAuthorizationCheckerInterface
+class Security implements AuthorizationCheckerInterface, GuestAuthorizationCheckerInterface
 {
     public function __construct(
         private readonly ContainerInterface $container,
@@ -79,14 +79,15 @@ class Security implements AuthorizationCheckerInterface, UserAuthorizationChecke
      * Checks if the attribute is granted against the user and optionally supplied subject.
      *
      * This should be used over isGranted() when checking permissions against a user that is not currently logged in or while in a CLI context.
+     * A null user means a guest: the attribute is voted on with no user and no roles.
      */
-    public function isGrantedForUser(UserInterface $user, mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool
+    public function isGrantedForUser(?UserInterface $user, mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool
     {
         return $this->container->get('security.user_authorization_checker')
             ->isGrantedForUser($user, $attribute, $subject, $accessDecision);
     }
 
-    public function getAccessDecisionForUser(UserInterface $user, mixed $attributes, mixed $subject = null): AccessDecision
+    public function getAccessDecisionForUser(?UserInterface $user, mixed $attributes, mixed $subject = null): AccessDecision
     {
         $accessDecision = new AccessDecision();
         $this->isGrantedForUser($user, $attributes, $subject, $accessDecision);
@@ -130,6 +131,13 @@ class Security implements AuthorizationCheckerInterface, UserAuthorizationChecke
 
         $userCheckerLocator = $this->container->get('security.user_checker_locator');
         $userCheckerLocator->get($firewallName)->checkPreAuth($user);
+
+        $targetContext = $currentFirewallConfig && $firewallName !== $currentFirewallConfig->getName() ? $this->getNamedFirewallConfig($firewallName)?->getContext() : null;
+
+        if (null !== $targetContext && $targetContext !== $currentFirewallConfig->getContext()) {
+            // The current token was not read from the session of the target firewall, so it must not keep the login from migrating that session
+            $this->container->get('security.token_storage')->setToken(null);
+        }
 
         $response = $this->container->get('security.authenticator.managers_locator')->get($firewallName)->authenticateUser($user, $authenticator, $request, $badges, $attributes);
 

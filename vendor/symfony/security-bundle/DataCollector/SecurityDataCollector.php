@@ -18,14 +18,18 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\DataCollector\DataCollector;
 use Symfony\Component\HttpKernel\DataCollector\LateDataCollectorInterface;
+use Symfony\Component\Routing\Exception\ExceptionInterface as RoutingExceptionInterface;
+use Symfony\Component\Routing\Matcher\UrlMatcherInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\SwitchUserToken;
 use Symfony\Component\Security\Core\Authorization\AccessDecisionManagerInterface;
 use Symfony\Component\Security\Core\Authorization\TraceableAccessDecisionManager;
 use Symfony\Component\Security\Core\Authorization\Voter\TraceableVoter;
+use Symfony\Component\Security\Core\Dumper\MermaidDumper;
 use Symfony\Component\Security\Core\Role\RoleHierarchyInterface;
-use Symfony\Component\Security\Http\Firewall\SwitchUserListener;
+use Symfony\Component\Security\Http\Event\TokenDeauthenticatedEvent;
 use Symfony\Component\Security\Http\FirewallMapInterface;
+use Symfony\Component\Security\Http\Impersonate\ImpersonateUrlGenerator;
 use Symfony\Component\Security\Http\Logout\LogoutUrlGenerator;
 use Symfony\Component\VarDumper\Caster\ClassStub;
 use Symfony\Component\VarDumper\Cloner\Data;
@@ -38,6 +42,7 @@ use Symfony\Component\VarDumper\Cloner\Data;
 class SecurityDataCollector extends DataCollector implements LateDataCollectorInterface
 {
     private bool $hasVarDumper;
+    private ?array $deauthentication = null;
 
     public function __construct(
         private ?TokenStorageInterface $tokenStorage = null,
@@ -46,12 +51,34 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
         private ?AccessDecisionManagerInterface $accessDecisionManager = null,
         private ?FirewallMapInterface $firewallMap = null,
         private ?TraceableFirewallListener $firewall = null,
+        private ?ImpersonateUrlGenerator $impersonateUrlGenerator = null,
+        private MermaidDumper $mermaidDumper = new MermaidDumper(),
+        private ?UrlMatcherInterface $urlMatcher = null,
+        private array $csrfFieldAttr = [],
     ) {
         $this->hasVarDumper = class_exists(ClassStub::class);
     }
 
+    public function collectDeauthentication(TokenDeauthenticatedEvent $event): void
+    {
+        $this->deauthentication = [
+            'reason' => $event->getReason(),
+            'providers' => $event->getProviderClasses(),
+            'user' => $event->getOriginalToken()->getUserIdentifier(),
+        ];
+    }
+
     public function collect(Request $request, Response $response, ?\Throwable $exception = null): void
     {
+        $firewallConfig = $this->firewallMap instanceof FirewallMap ? $this->firewallMap->getFirewallConfig($request) : null;
+
+        // triggering a lazy firewall can use the session, which a stateless request forbids
+        $lazyFirewallPending = $request->attributes->getBoolean('_stateless')
+            && !$request->attributes->has('_security_firewall_run')
+            && null !== $firewallConfig
+            && $firewallConfig->isSecurityEnabled()
+            && !$firewallConfig->isStateless();
+
         if (null === $this->tokenStorage) {
             $this->data = [
                 'enabled' => false,
@@ -59,24 +86,28 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
                 'impersonated' => false,
                 'impersonator_user' => null,
                 'impersonation_exit_path' => null,
+                'impersonation_exit_form' => null,
                 'token' => null,
                 'token_class' => null,
                 'logout_url' => null,
+                'logout_form' => null,
                 'user' => '',
                 'roles' => [],
                 'inherited_roles' => [],
                 'supports_role_hierarchy' => null !== $this->roleHierarchy,
             ];
-        } elseif (null === $token = $this->tokenStorage->getToken()) {
+        } elseif ($lazyFirewallPending || null === $token = $this->tokenStorage->getToken()) {
             $this->data = [
                 'enabled' => true,
                 'authenticated' => false,
                 'impersonated' => false,
                 'impersonator_user' => null,
                 'impersonation_exit_path' => null,
+                'impersonation_exit_form' => null,
                 'token' => null,
                 'token_class' => null,
                 'logout_url' => null,
+                'logout_form' => null,
                 'user' => '',
                 'roles' => [],
                 'inherited_roles' => [],
@@ -92,7 +123,7 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
                 $impersonatorUser = $originalToken->getUserIdentifier();
             }
 
-            if (null !== $this->roleHierarchy) {
+            if ($this->roleHierarchy) {
                 foreach ($this->roleHierarchy->getReachableRoleNames($assignedRoles) as $role) {
                     if (!\in_array($role, $assignedRoles, true)) {
                         $inheritedRoles[] = $role;
@@ -101,9 +132,11 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
             }
 
             $logoutUrl = null;
+            $logoutForm = null;
             if ($this->logoutUrlGenerator && method_exists($token, 'getFirewallName')) {
                 try {
                     $logoutUrl = $this->logoutUrlGenerator->getLogoutPath($token->getFirewallName());
+                    $logoutForm = $this->getFormIfOnlyPostIsAllowed($logoutUrl, $this->logoutUrlGenerator->getLogoutForm($token->getFirewallName()));
                 } catch (\Exception) {
                     // fail silently when the logout URL cannot be generated
                 }
@@ -115,9 +148,11 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
                 'impersonated' => null !== $impersonatorUser,
                 'impersonator_user' => $impersonatorUser,
                 'impersonation_exit_path' => null,
+                'impersonation_exit_form' => null,
                 'token' => $token,
-                'token_class' => $this->hasVarDumper ? new ClassStub($token::class) : $token::class,
+                'token_class' => $token::class,
                 'logout_url' => $logoutUrl,
+                'logout_form' => $logoutForm,
                 'user' => $token->getUserIdentifier(),
                 'roles' => $assignedRoles,
                 'inherited_roles' => array_unique($inheritedRoles),
@@ -128,35 +163,8 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
         // collect voters and access decision manager information
         if ($this->accessDecisionManager instanceof TraceableAccessDecisionManager) {
             $this->data['voter_strategy'] = $this->accessDecisionManager->getStrategy();
-            $this->data['voters'] = [];
-
-            foreach ($this->accessDecisionManager->getVoters() as $voter) {
-                if ($voter instanceof TraceableVoter) {
-                    $voter = $voter->getDecoratedVoter();
-                }
-
-                $this->data['voters'][] = $this->hasVarDumper ? new ClassStub($voter::class) : $voter::class;
-            }
-
-            // collect voter details
-            $decisionLog = $this->accessDecisionManager->getDecisionLog();
-
-            foreach ($decisionLog as $key => $log) {
-                $decisionLog[$key]['voter_details'] = [];
-                foreach ($log['voterDetails'] as $voterDetail) {
-                    $voterClass = $voterDetail['voter']::class;
-                    $classData = $this->hasVarDumper ? new ClassStub($voterClass) : $voterClass;
-                    $decisionLog[$key]['voter_details'][] = [
-                        'class' => $classData,
-                        'attributes' => $voterDetail['attributes'], // Only displayed for unanimous strategy
-                        'vote' => $voterDetail['vote'],
-                        'reasons' => $voterDetail['reasons'] ?? [],
-                    ];
-                }
-                unset($decisionLog[$key]['voterDetails']);
-            }
-
-            $this->data['access_decision_log'] = $decisionLog;
+            $this->data['voters'] = $this->accessDecisionManager->getVoters();
+            $this->data['access_decision_log'] = $this->accessDecisionManager->getDecisionLog();
         } else {
             $this->data['access_decision_log'] = [];
             $this->data['voter_strategy'] = 'unknown';
@@ -165,30 +173,27 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
 
         // collect firewall context information
         $this->data['firewall'] = null;
-        if ($this->firewallMap instanceof FirewallMap) {
-            $firewallConfig = $this->firewallMap->getFirewallConfig($request);
-            if (null !== $firewallConfig) {
-                $this->data['firewall'] = [
-                    'name' => $firewallConfig->getName(),
-                    'request_matcher' => $firewallConfig->getRequestMatcher(),
-                    'security_enabled' => $firewallConfig->isSecurityEnabled(),
-                    'stateless' => $firewallConfig->isStateless(),
-                    'provider' => $firewallConfig->getProvider(),
-                    'context' => $firewallConfig->getContext(),
-                    'entry_point' => $firewallConfig->getEntryPoint(),
-                    'access_denied_handler' => $firewallConfig->getAccessDeniedHandler(),
-                    'access_denied_url' => $firewallConfig->getAccessDeniedUrl(),
-                    'user_checker' => $firewallConfig->getUserChecker(),
-                    'authenticators' => $firewallConfig->getAuthenticators(),
-                ];
+        if (null !== $firewallConfig) {
+            $this->data['firewall'] = [
+                'name' => $firewallConfig->getName(),
+                'request_matcher' => $firewallConfig->getRequestMatcher(),
+                'security_enabled' => $firewallConfig->isSecurityEnabled(),
+                'stateless' => $firewallConfig->isStateless(),
+                'provider' => $firewallConfig->getProvider(),
+                'context' => $firewallConfig->getContext(),
+                'entry_point' => $firewallConfig->getEntryPoint(),
+                'access_denied_handler' => $firewallConfig->getAccessDeniedHandler(),
+                'access_denied_url' => $firewallConfig->getAccessDeniedUrl(),
+                'user_checker' => $firewallConfig->getUserChecker(),
+                'authenticators' => $firewallConfig->getAuthenticators(),
+            ];
 
-                // generate exit impersonation path from current request
-                if ($this->data['impersonated'] && null !== $switchUserConfig = $firewallConfig->getSwitchUser()) {
-                    $exitPath = $request->getRequestUri();
-                    $exitPath .= null === $request->getQueryString() ? '?' : '&';
-                    $exitPath .= \sprintf('%s=%s', urlencode($switchUserConfig['parameter']), SwitchUserListener::EXIT_VALUE);
-
-                    $this->data['impersonation_exit_path'] = $exitPath;
+            if ($this->data['impersonated'] && null !== $firewallConfig->getSwitchUser()) {
+                try {
+                    $this->data['impersonation_exit_path'] = $this->impersonateUrlGenerator?->generateExitPath();
+                    $this->data['impersonation_exit_form'] = $this->impersonateUrlGenerator ? $this->getFormIfOnlyPostIsAllowed($this->data['impersonation_exit_path'], $this->impersonateUrlGenerator->generateExitForm()) : null;
+                } catch (\Exception) {
+                    // fail silently when the exit impersonation path cannot be generated
                 }
             }
         }
@@ -201,7 +206,11 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
 
         $this->data['authenticators'] = $this->firewall ? $this->firewall->getAuthenticatorsInfo() : [];
 
-        if ($this->data['listeners'] && !($this->data['firewall']['stateless'] ?? true)) {
+        // kept until reset(), which runs before the next main request: sub-requests of the
+        // same request must report it too, the main profile is not always collected first
+        $this->data['deauthentication'] = $this->deauthentication;
+
+        if ($this->data['listeners'] && !($this->data['firewall']['stateless'] ?? true) && !$lazyFirewallPending) {
             $authCookieName = "{$this->data['firewall']['name']}_auth_profile_token";
             $deauthCookieName = "{$this->data['firewall']['name']}_deauth_profile_token";
             $profileToken = $response->headers->get('X-Debug-Token');
@@ -226,10 +235,48 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
     public function reset(): void
     {
         $this->data = [];
+        $this->deauthentication = null;
     }
 
     public function lateCollect(): void
     {
+        if ($this->data instanceof Data) {
+            return;
+        }
+
+        if ($this->hasVarDumper && isset($this->data['token_class'])) {
+            $this->data['token_class'] = new ClassStub($this->data['token_class']);
+        }
+
+        $voters = [];
+        foreach ($this->data['voters'] ?? [] as $voter) {
+            if ($voter instanceof TraceableVoter) {
+                $voter = $voter->getDecoratedVoter();
+            }
+
+            $voters[] = $this->hasVarDumper ? new ClassStub($voter::class) : $voter::class;
+        }
+        $this->data['voters'] = $voters;
+
+        foreach ($this->data['access_decision_log'] ?? [] as $key => $log) {
+            $this->data['access_decision_log'][$key]['voter_details'] = [];
+            foreach ($log['voterDetails'] as $voterDetail) {
+                $voterClass = $voterDetail['voter']::class;
+                $classData = $this->hasVarDumper ? new ClassStub($voterClass) : $voterClass;
+                $this->data['access_decision_log'][$key]['voter_details'][] = [
+                    'class' => $classData,
+                    'attributes' => $voterDetail['attributes'], // Only displayed for unanimous strategy
+                    'vote' => $voterDetail['vote'],
+                    'reasons' => $voterDetail['reasons'] ?? [],
+                ];
+            }
+            unset($this->data['access_decision_log'][$key]['voterDetails']);
+        }
+
+        if ($this->roleHierarchy) {
+            $this->data['roles_diagram'] = $this->mermaidDumper->dump($this->roleHierarchy);
+        }
+
         $this->data = $this->cloneVar($this->data);
     }
 
@@ -298,6 +345,16 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
     }
 
     /**
+     * Returns the form exiting the impersonation when its path accepts POST but not GET requests.
+     *
+     * @return array{action: string, fields: array<string, string>, csrf_field: string|null, csrf_field_attr: array<string, mixed>}|null
+     */
+    public function getImpersonationExitForm(): ?array
+    {
+        return $this->getForm('impersonation_exit_form');
+    }
+
+    /**
      * Get the class name of the security token.
      */
     public function getTokenClass(): string|Data|null
@@ -319,6 +376,16 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
     public function getLogoutUrl(): ?string
     {
         return $this->data['logout_url'];
+    }
+
+    /**
+     * Returns the logout form when the logout path accepts POST but not GET requests.
+     *
+     * @return array{action: string, fields: array<string, string>, csrf_field: string|null, csrf_field_attr: array<string, mixed>}|null
+     */
+    public function getLogoutForm(): ?array
+    {
+        return $this->getForm('logout_form');
     }
 
     /**
@@ -375,8 +442,86 @@ class SecurityDataCollector extends DataCollector implements LateDataCollectorIn
         return $this->data['deauth_profile_token'] ?? null;
     }
 
+    /**
+     * Returns information about why the user was deauthenticated, if applicable.
+     *
+     * @return array{reason: ?string, providers: list<class-string>, user: string}|Data|null
+     */
+    public function getDeauthentication(): array|Data|null
+    {
+        return $this->data['deauthentication'] ?? null;
+    }
+
     public function getName(): string
     {
         return 'security';
+    }
+
+    public function getRolesDiagram(): ?string
+    {
+        return $this->data['roles_diagram'] ?? null;
+    }
+
+    private function getForm(string $key): ?array
+    {
+        $form = $this->data[$key] ?? null;
+
+        // the profile stores the form as a Data object, unwrap it so that the template gets scalar attribute values
+        if ($form instanceof Data) {
+            $form = $form->getValue(true);
+        }
+
+        return \is_array($form) ? $form : null;
+    }
+
+    /**
+     * Keeps the form only when the router rejects a GET request to the link and accepts a POST request to the form action, so that the toolbar keeps using the link everywhere else.
+     *
+     * @param array{action: string, fields: array<string, string>, csrf_field: string|null} $form
+     *
+     * @return array{action: string, fields: array<string, string>, csrf_field: string|null, csrf_field_attr: array<string, mixed>}|null
+     */
+    private function getFormIfOnlyPostIsAllowed(?string $url, array $form): ?array
+    {
+        if (null === $this->urlMatcher || null === $url || '' === $form['action'] || $this->matches($url, 'GET') || !$this->matches($form['action'], 'POST')) {
+            return null;
+        }
+
+        return $form + ['csrf_field_attr' => null !== $form['csrf_field'] ? $this->csrfFieldAttr : []];
+    }
+
+    private function matches(string $url, string $method): bool
+    {
+        $originalContext = $this->urlMatcher->getContext();
+        $context = (clone $originalContext)->setMethod($method);
+
+        // the generator returns an absolute or network path when the route requires another host or scheme
+        if (null !== $host = parse_url($url, \PHP_URL_HOST)) {
+            $scheme = parse_url($url, \PHP_URL_SCHEME) ?? $context->getScheme();
+            $context->setScheme($scheme)->setHost($host);
+        }
+
+        $pathInfo = parse_url($url, \PHP_URL_PATH) ?: '/';
+
+        if ('' !== $baseUrl = $context->getBaseUrl()) {
+            if ($pathInfo !== $baseUrl && !str_starts_with($pathInfo, $baseUrl.'/')) {
+                return false;
+            }
+
+            $pathInfo = substr($pathInfo, \strlen($baseUrl)) ?: '/';
+        }
+
+        $context->setPathInfo($pathInfo)->setQueryString(parse_url($url, \PHP_URL_QUERY) ?? '');
+        $this->urlMatcher->setContext($context);
+
+        try {
+            $this->urlMatcher->match($pathInfo);
+
+            return true;
+        } catch (RoutingExceptionInterface) {
+            return false;
+        } finally {
+            $this->urlMatcher->setContext($originalContext);
+        }
     }
 }

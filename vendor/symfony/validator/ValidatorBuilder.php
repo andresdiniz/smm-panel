@@ -17,6 +17,7 @@ use Symfony\Component\Validator\Context\ExecutionContextFactory;
 use Symfony\Component\Validator\Exception\ValidatorException;
 use Symfony\Component\Validator\Mapping\Factory\LazyLoadingMetadataFactory;
 use Symfony\Component\Validator\Mapping\Factory\MetadataFactoryInterface;
+use Symfony\Component\Validator\Mapping\Factory\SharedMetadataFactory;
 use Symfony\Component\Validator\Mapping\Loader\AttributeLoader;
 use Symfony\Component\Validator\Mapping\Loader\LoaderChain;
 use Symfony\Component\Validator\Mapping\Loader\LoaderInterface;
@@ -45,11 +46,13 @@ class ValidatorBuilder
     private array $yamlMappings = [];
     private array $methodMappings = [];
     private array $attributeMappings = [];
+    private array $mappedClasses = [];
     private bool $enableAttributeMapping = false;
     private ?MetadataFactoryInterface $metadataFactory = null;
     private ConstraintValidatorFactoryInterface $validatorFactory;
     private ?ContainerInterface $groupProviderLocator = null;
     private ?CacheItemPoolInterface $mappingCache = null;
+    private ?string $sharedMetadataKey = null;
     private ?TranslatorInterface $translator = null;
     private string|false|null $translationDomain = null;
     private bool $propertyMetadataExistenceCheck = false;
@@ -176,6 +179,26 @@ class ValidatorBuilder
      *
      * @return $this
      */
+    /**
+     * Declares which classes are mapped by the given mapping files.
+     *
+     * Files missing from this list are read for every class.
+     *
+     * @param array<string, array<class-string, mixed>> $classesByFile The classes mapped by each file, given as keys
+     *
+     * @throws ValidatorException When the ValidatorBuilder is already initialized with a custom metadata factory
+     */
+    public function addMappedClasses(array $classesByFile): static
+    {
+        if (null !== $this->metadataFactory) {
+            throw new ValidatorException('You cannot add custom mappings after setting a custom metadata factory. Configure your metadata factory instead.');
+        }
+
+        $this->mappedClasses = array_merge($this->mappedClasses, $classesByFile);
+
+        return $this;
+    }
+
     public function addMethodMapping(string $methodName): static
     {
         if (null !== $this->metadataFactory) {
@@ -261,6 +284,24 @@ class ValidatorBuilder
         }
 
         $this->mappingCache = $cache;
+
+        return $this;
+    }
+
+    /**
+     * Sets a key so that the validators created with it share the metadata they load.
+     *
+     * The validators that use the same key must use the same mapping.
+     *
+     * @return $this
+     */
+    public function setSharedMetadataKey(?string $key): static
+    {
+        if (null !== $this->metadataFactory) {
+            throw new ValidatorException('You cannot set a shared metadata key after setting a custom metadata factory. Configure your metadata factory instead.');
+        }
+
+        $this->sharedMetadataKey = $key;
 
         return $this;
     }
@@ -356,25 +397,7 @@ class ValidatorBuilder
      */
     public function getLoaders(): array
     {
-        $loaders = [];
-
-        foreach ($this->xmlMappings as $xmlMapping) {
-            $loaders[] = new XmlFileLoader($xmlMapping);
-        }
-
-        foreach ($this->yamlMappings as $yamlMappings) {
-            $loaders[] = new YamlFileLoader($yamlMappings);
-        }
-
-        foreach ($this->methodMappings as $methodName) {
-            $loaders[] = new StaticMethodLoader($methodName);
-        }
-
-        if ($this->enableAttributeMapping || $this->attributeMappings) {
-            $loaders[] = new AttributeLoader($this->enableAttributeMapping, $this->attributeMappings);
-        }
-
-        return array_merge($loaders, $this->loaders);
+        return $this->createLoaders()[0];
     }
 
     /**
@@ -385,16 +408,20 @@ class ValidatorBuilder
         $metadataFactory = $this->metadataFactory;
 
         if (!$metadataFactory) {
-            $loaders = $this->getLoaders();
+            [$loaders, $mappedClasses] = $this->createLoaders();
             $loader = null;
 
-            if (\count($loaders) > 1) {
-                $loader = new LoaderChain($loaders);
+            if (\count($loaders) > 1 || $mappedClasses) {
+                $loader = new LoaderChain($loaders, $mappedClasses);
             } elseif (1 === \count($loaders)) {
                 $loader = $loaders[0];
             }
 
             $metadataFactory = new LazyLoadingMetadataFactory($loader, $this->mappingCache);
+
+            if (null !== $this->sharedMetadataKey) {
+                $metadataFactory = new SharedMetadataFactory($metadataFactory, $this->sharedMetadataKey);
+            }
         }
 
         $validatorFactory = $this->validatorFactory ?? new ConstraintValidatorFactory();
@@ -414,5 +441,40 @@ class ValidatorBuilder
         $contextFactory = new ExecutionContextFactory($translator, $this->translationDomain);
 
         return new RecursiveValidator($contextFactory, $metadataFactory, $validatorFactory, $this->initializers, $this->groupProviderLocator, $this->propertyMetadataExistenceCheck);
+    }
+
+    /**
+     * @return array{0: LoaderInterface[], 1: array<int, array<class-string, mixed>>}
+     */
+    private function createLoaders(): array
+    {
+        $loaders = [];
+        $mappedClasses = [];
+
+        foreach ($this->xmlMappings as $xmlMapping) {
+            if (isset($this->mappedClasses[$xmlMapping])) {
+                $mappedClasses[\count($loaders)] = $this->mappedClasses[$xmlMapping];
+            }
+
+            $loaders[] = new XmlFileLoader($xmlMapping);
+        }
+
+        foreach ($this->yamlMappings as $yamlMapping) {
+            if (isset($this->mappedClasses[$yamlMapping])) {
+                $mappedClasses[\count($loaders)] = $this->mappedClasses[$yamlMapping];
+            }
+
+            $loaders[] = new YamlFileLoader($yamlMapping);
+        }
+
+        foreach ($this->methodMappings as $methodName) {
+            $loaders[] = new StaticMethodLoader($methodName);
+        }
+
+        if ($this->enableAttributeMapping || $this->attributeMappings) {
+            $loaders[] = new AttributeLoader($this->enableAttributeMapping, $this->attributeMappings);
+        }
+
+        return [array_merge($loaders, $this->loaders), $mappedClasses];
     }
 }

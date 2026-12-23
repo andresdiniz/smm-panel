@@ -15,7 +15,11 @@ use Psr\Clock\ClockInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\LogicException;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+use Symfony\Component\Messenger\Stamp\TrustStamp;
+use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use Symfony\Component\Messenger\Transport\TransportInterface;
 use Symfony\Contracts\Service\ResetInterface;
@@ -25,7 +29,7 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * @author Gary PEGEOT <garypegeot@gmail.com>
  */
-class InMemoryTransport implements TransportInterface, ResetInterface
+class InMemoryTransport implements TransportInterface, ListableReceiverInterface, MessageCountAwareInterface, ResetInterface
 {
     /**
      * @var Envelope[]
@@ -63,7 +67,7 @@ class InMemoryTransport implements TransportInterface, ResetInterface
     {
         $fetchSize = \func_num_args() > 0 ? max(1, func_get_arg(0)) : 1;
         $envelopes = [];
-        $now = $this->clock?->now() ?? new \DateTimeImmutable();
+        $now = $this->clock?->now() ?? \DateTimeImmutable::createFromTimestamp(microtime(true));
         foreach ($this->queue as $id => $encodedEnvelope) {
             if (!isset($this->availableAt[$id]) || $now > $this->availableAt[$id]) {
                 $envelopes[] = $this->decodeQueue([$id => $encodedEnvelope])[$id];
@@ -98,17 +102,47 @@ class InMemoryTransport implements TransportInterface, ResetInterface
         unset($this->queue[$id = $transportMessageIdStamp->getId()], $this->availableAt[$id]);
     }
 
+    public function getMessageCount(): int
+    {
+        return \count($this->queue);
+    }
+
+    /**
+     * Returns the queued envelopes in order, delayed ones included.
+     *
+     * @return Envelope[]
+     */
+    public function all(?int $limit = null): array
+    {
+        return array_values($this->decodeQueue(null === $limit ? $this->queue : \array_slice($this->queue, 0, $limit, true)));
+    }
+
+    public function find(mixed $id): ?Envelope
+    {
+        if (!\is_int($id) && !\is_string($id) || !isset($this->queue[$id])) {
+            return null;
+        }
+
+        return $this->decodeQueue([$id => $this->queue[$id]])[$id];
+    }
+
     public function send(Envelope $envelope): Envelope
     {
         $id = $this->nextId++;
         $envelope = $envelope->with(new TransportMessageIdStamp($id));
         $encodedEnvelope = $this->encode($envelope);
         $this->sent[] = $encodedEnvelope;
+
+        if (null === $this->serializer && !$envelope->last(TrustStamp::class) && !$envelope->last(ReceivedStamp::class)) {
+            // the envelope is handed back as is: a ReceivedStamp must not hide that it was dispatched in this process
+            $encodedEnvelope = $envelope = $envelope->with(TrustStamp::trusted());
+        }
+
         $this->queue[$id] = $encodedEnvelope;
 
         /** @var DelayStamp|null $delayStamp */
         if ($delayStamp = $envelope->last(DelayStamp::class)) {
-            $now = $this->clock?->now() ?? new \DateTimeImmutable();
+            $now = $this->clock?->now() ?? \DateTimeImmutable::createFromTimestamp(microtime(true));
             $this->availableAt[$id] = $now->setTimezone(new \DateTimeZone('UTC'))->modify(\sprintf('+%d milliseconds', $delayStamp->getDelay()));
         }
 
